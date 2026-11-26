@@ -16,6 +16,12 @@ _FLIGHT_NUMBER_RE = re.compile(
 _DIGITS_ONLY_RE = re.compile(r"^\d{1,4}$")
 _VALID_CABINS = ("economy", "premium-economy", "business", "first")
 
+# Curated fallback for active commercial IATA airports omitted from upstream
+# airportsdata snapshots (e.g. airportsdata 20261126 omitted KPBI/PBI, #3759).
+_SUPPLEMENTAL_IATA_COUNTRIES: dict[str, str] = {
+    "PBI": "US",  # Palm Beach International Airport, West Palm Beach, FL
+}
+
 # Cache airportsdata lookup if installed (optional dependency)
 _iata_db: Optional[dict] = None
 _iata_db_loaded = False
@@ -51,7 +57,7 @@ def validate_iata_code(code: str, field_name: str) -> None:
             f"{field_name} must be a 3-letter uppercase IATA code, got {code!r}"
         )
     db = _get_iata_db()
-    if db is not None and code not in db:
+    if db is not None and code not in db and code not in _SUPPLEMENTAL_IATA_COUNTRIES:
         raise ValueError(
             f"{field_name} {code!r} is not a known IATA airport code"
         )

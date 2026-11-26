@@ -90,6 +90,21 @@ class TestValidateIataCode:
         finally:
             mod._iata_db_loaded, mod._iata_db = old_loaded, old_db
 
+    def test_regression_3759_supplemental_pbi_accepted_when_omitted_from_airportsdata(self):
+        """Regression #3759: PBI passes validation and region lookup even when omitted from airportsdata."""
+        import swoop._regions as regions_mod
+        import swoop._validate as mod
+
+        old_loaded, old_db = mod._iata_db_loaded, mod._iata_db
+        try:
+            mod._iata_db_loaded = True
+            mod._iata_db = {"JFK": {"country": "US"}, "LAX": {"country": "US"}}
+            validate_iata_code("PBI", "origin")  # should not raise
+            with patch.object(regions_mod, "_airports_db", return_value=mod._iata_db):
+                assert regions_mod.region_for_iata("PBI") == regions_mod.Region.NORTH_AMERICA
+        finally:
+            mod._iata_db_loaded, mod._iata_db = old_loaded, old_db
+
 
 class TestValidateDate:
     def test_valid_dates(self):

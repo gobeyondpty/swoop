@@ -14,6 +14,8 @@ import logging
 from enum import Enum
 from typing import Any, Optional
 
+from ._validate import _SUPPLEMENTAL_IATA_COUNTRIES
+
 logger = logging.getLogger(__name__)
 
 _AIRPORTSDATA_WARNED = False
@@ -331,10 +333,12 @@ def region_for_iata(iata: Optional[str]) -> Optional[Region]:
             )
             _AIRPORTSDATA_WARNED = True
         return None
-    airport = db.get(iata.upper())
-    if not airport:
-        return None
-    return region_for_country(airport.get("country"))
+    code = iata.upper()
+    airport = db.get(code)
+    if airport:
+        return region_for_country(airport.get("country"))
+    fallback_country = _SUPPLEMENTAL_IATA_COUNTRIES.get(code)
+    return region_for_country(fallback_country) if fallback_country else None
 
 
 def _airportsdata_available() -> bool:
