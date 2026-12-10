@@ -770,3 +770,63 @@ class TestExploreUpstreamError:
         assert excinfo.value.grpc_code == 13
         # It's an upstream error, distinct from the generic parse error.
         assert not isinstance(excinfo.value, SwoopParseError)
+
+
+def test_streamed_fares_join_by_place_across_frames():
+    import base64
+    from swoop import flights_pb2 as pb
+    from swoop._explore import _extract_inner, parse_explore_payload
+
+    token = pb.ItinerarySummary()
+    token.price.currency = "EUR"
+    encoded = base64.b64encode(token.SerializeToString()).decode()
+
+    def place(mid):
+        return [mid, None, mid, None, "Spain", *([None] * 6), "2027-02-10"]
+
+    def frame(slot, records):
+        chunk = [None] * (slot + 1)
+        chunk[slot] = [records]
+        return ["wrb.fr", None, json.dumps(chunk)]
+
+    body = json.dumps([
+        frame(4, [["b", [[None, 142], encoded], None, None, None, None, [None] * 5 + ["MAD"]]]),
+        frame(3, [place("a"), place("b")]),
+        frame(4, [["a", [[None, True]]], ["b", [[None, -1]]], ["c", [[None, 0]]]]),
+        frame(3, [place("c"), place("b")]),
+    ])
+    result = parse_explore_payload(_extract_inner(body), origin="LHR", nights=7)
+    assert [(d.place_id, d.estimated_price, d.currency, d.destination) for d in result.destinations] == [
+        ("a", None, None, None), ("b", 142, "EUR", "MAD"), ("c", 0, None, None),
+    ]
+    assert result.destinations[1].to_search_kwargs()["return_date"] == "2027-02-17"
+
+
+def test_dated_explore_cli_sends_pinned_nights_and_formats_estimate(monkeypatch):
+    from click.testing import CliRunner
+    from swoop import _explore
+    from swoop.cli import main
+    from swoop.models import ExploreResult
+
+    def fetch(origin, **kwargs):
+        assert kwargs["departure_date"] == "2027-02-10"
+        assert kwargs["nights"] == 7
+        body = _explore._build_explore_payload(origin, departure_date=kwargs["departure_date"], nights=7)
+        assert body[3][2] == 1
+        assert body[3][13] == [[[[["JFK", 0]]], [[["/m/02j71", 6]]], [4, 23, 7, 7], 0, None, None, "2027-02-10", None]]
+        return ExploreResult(origin=origin, destinations=[_dest(
+            estimated_price=142, currency="EUR", departure_date="2027-02-10", return_date="2027-02-17")])
+
+    monkeypatch.setattr(_explore, "fetch_explore", fetch)
+    result = CliRunner().invoke(main, ["explore", "JFK", "--departure-date", "2027-02-10",
+                                       "--trip-length", "7-7", "-o", "json", "-q"])
+    assert result.exit_code == 0, result.exception
+    dest = json.loads(result.output)["destinations"][0]
+    assert (dest["estimated_price"], dest["currency"]) == (142, "EUR")
+
+
+@pytest.mark.parametrize("length", [None, (0, 0), (5, 10), (24, 24)])
+def test_dated_roundtrip_rejects_ambiguous_or_unsupported_lengths(length):
+    import swoop
+    with pytest.raises(ValueError, match="fixed trip_length"):
+        swoop.explore("JFK", departure_date="2027-02-10", trip_length=length)

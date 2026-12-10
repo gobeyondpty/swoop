@@ -972,6 +972,7 @@ def explore(
     *,
     cabin: CabinClass = "economy",
     one_way: bool = False,
+    departure_date: Optional[str] = None,
     max_stops: Optional[int] = None,
     passengers: Passengers = Passengers(),
     # Client-side discovery filters (applied to the full set the RPC returns)
@@ -988,10 +989,8 @@ def explore(
     coordinates, and Google's suggested dates), one-way or roundtrip, via the
     ``GetExploreDestinations`` RPC.
 
-    The Explore RPC returns no price — use :func:`price_explore` to price a
-    chosen destination. ``explore`` is destination *discovery* (inspiration),
-    while :func:`deals` is *bargain* discovery (cheap roundtrips, with prices);
-    they answer the same question with different selection criteria.
+    Some destinations include an estimated shopping fare and its currency.
+    Use :func:`price_explore` for a separate itinerary and booking lookup.
 
     The Explore RPC returns the full destination set; ``destinations``,
     ``exclude_destinations``, ``region``, and ``trip_length`` narrow it
@@ -1003,6 +1002,8 @@ def explore(
         cabin: Cabin class (default ``"economy"``).
         one_way: One-way (``True``) or roundtrip (``False``, default). For a
             one-way query, each destination's ``return_date`` is ``None``.
+        departure_date: Date to use for a dated Explore search (YYYY-MM-DD).
+            For round trips, specify a fixed trip_length such as (7, 7).
         max_stops: Maximum stops. ``None`` = any, ``0`` = nonstop.
         passengers: Passenger counts (default ``Passengers()``).
         destinations: Whitelist of destination IATA codes; only these are kept.
@@ -1029,12 +1030,19 @@ def explore(
         raise ValueError(f"max_stops must be 0, 1, or 2, got {max_stops!r}")
     if one_way and trip_length is not None:
         raise ValueError("trip_length is roundtrip-only; it cannot be combined with one_way")
+    nights = None
+    if departure_date is not None:
+        validate_date(departure_date, "departure_date")
+        if not one_way:
+            if not trip_length or trip_length[0] != trip_length[1] or not 1 <= trip_length[0] <= 23:
+                raise ValueError("Dated roundtrip Explore needs a fixed trip_length of 1 to 23 nights")
+            nights = trip_length[0]
     from ._explore import fetch_explore
 
     result = fetch_explore(
         origin,
         cabin=cabin,
-        one_way=one_way,
+        one_way=one_way, departure_date=departure_date, nights=nights, region=region,
         max_stops=max_stops,
         passengers=passengers,
         transport=transport,

@@ -417,7 +417,7 @@ class TestFrozenDataclassFields:
             "departure_date", "return_date",
             "image_url", "secondary_image_url", "drive_minutes",
             "query_cabin", "query_adults", "query_children",
-            "query_infants_in_seat", "query_infants_on_lap", "query_max_stops",
+            "query_infants_in_seat", "query_infants_on_lap", "query_max_stops", "estimated_price", "currency",
         }
         assert self._field_names(ExploreDestination) == expected
 
@@ -601,7 +601,7 @@ class TestSearchSignature:
         sig = inspect.signature(swoop.explore)
         param_names = list(sig.parameters.keys())
         expected = [
-            "origin", "cabin", "one_way", "max_stops", "passengers",
+            "origin", "cabin", "one_way", "departure_date", "max_stops", "passengers",
             "destinations", "exclude_destinations", "region", "trip_length",
             "transport",
         ]

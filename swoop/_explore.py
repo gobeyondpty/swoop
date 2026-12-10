@@ -2,10 +2,8 @@
 
 Explore is destination *discovery* ("where could I go from here?"). It returns
 a list of suggested destinations with images, coordinates, and Google's own
-suggested dates — one-way or roundtrip. It does NOT return prices: a live trace
-confirmed the map's prices come from a separate client-side path, not this RPC
-(see ``docs/superpowers/specs/2026-06-02-explore-endpoint-design.md``). Use
-``swoop.price_explore`` to price a chosen destination.
+suggested dates. Separate streamed records carry optional shopping estimates
+keyed by destination place ID. They have no booking seller attribution.
 
 Response row index map (verified live):
     [0]  place_id              [1]  [lat, lon]        [2]  display name
@@ -26,17 +24,24 @@ import logging
 import re
 import threading
 import urllib.parse
+from datetime import date, timedelta
 from typing import Any, Optional
 
 from .builders import CABIN_CLASS_MAP, CabinClass
-from .decoder import _safe_get, raise_if_error_envelope
+from ._currency import _currency_header
+from ._regions import Region
+from .decoder import _decode_price_info, _safe_get, raise_if_error_envelope
 from .exceptions import SwoopHTTPError, SwoopParseError, SwoopRateLimitError
 from .models import ExploreDestination, ExploreResult, Passengers, TransportConfig
-from .response_observer import read_response_body
 from ._session import client_for_session, get_page, routed_session, session_lock
 from .rpc import _apply_country, _encode_f_req_payload, _get_client, _post_with_retry
 
 logger = logging.getLogger(__name__)
+
+_DATED_REGION_IDS: dict[Region, str] = {
+    Region.EUROPE: "/m/02j9z", Region.AFRICA: "/m/0dg3n1", Region.NORTH_AMERICA: "/m/059g4",
+}
+_ANYWHERE = "/m/02j71"
 
 EXPLORE_PAGE_URL = "https://www.google.com/travel/explore"
 EXPLORE_RPC_URL = (
@@ -62,6 +67,9 @@ def _build_explore_payload(
     one_way: bool = False,
     max_stops: Optional[int] = None,
     passengers: Passengers = Passengers(),
+    departure_date: Optional[str] = None,
+    nights: Optional[int] = None,
+    region: Optional[Region] = None,
 ) -> list[Any]:
     """Build the ``GetExploreDestinations`` ``f.req`` payload."""
     cabin_code = CABIN_CLASS_MAP.get(cabin, 1)
@@ -88,6 +96,14 @@ def _build_explore_payload(
         segments,
         None, None, None, 0,
     ]
+    if departure_date is not None:
+        # Dated Explore uses one outbound slice even for a round trip. A
+        # fixed night count requests a round-trip fare for that length.
+        window = [4, 23, nights, nights] if nights is not None else None
+        area = _DATED_REGION_IDS.get(region, _ANYWHERE) if region is not None else _ANYWHERE
+        filters[13] = [[ob, [[[area, 6]]], window, stops_val, None, None, departure_date, None]]
+        filters[17:] = [1, None, None, None, None, None, None, 1, 1]
+        return [[], None, None, filters, None, 1, None, 0, None, 0, [447, 712], 3]
     return [[], None, None, filters, None, 1, None, 0, None, 1, [1004, 833], 2]
 
 
@@ -100,9 +116,7 @@ def _extract_inner(text: str) -> list[Any]:
 
     Google batchexecute responses are chunked: a ``)]}'`` prefix, then repeated
     (length-prefix line, ``[[...]]`` data line) pairs. Scan every candidate line
-    for a ``wrb.fr`` frame, skip unparseable ones, and prefer the chunk that
-    actually carries destinations — so a reordered/empty leading chunk or a
-    garbled first chunk doesn't yield empty or missing results.
+    for ``wrb.fr`` frames and combine destination, fare, and origin records.
     """
     stripped = text[4:].lstrip() if text.startswith(")]}'") else text
     lowered = stripped.lstrip().lower()
@@ -132,14 +146,20 @@ def _extract_inner(text: str) -> list[Any]:
                     # common case) never builds this list.
                     frames.append(entry)
 
-    # Prefer a chunk carrying a non-empty destination list; fall back to the
-    # first valid frame so origin metadata still parses.
-    for inner in candidates:
-        rows = _safe_get(inner, [3, 0])
-        if isinstance(rows, list) and rows:
-            return inner
     if candidates:
-        return candidates[0]
+        # Destination and fare frames may arrive in either order. Keep origin
+        # metadata even when it comes in its own frame.
+        destinations: list[Any] = []
+        prices: list[Any] = []
+        origin = None
+        for chunk in candidates:
+            for slot, combined in ((3, destinations), (4, prices)):
+                rows = _safe_get(chunk, [slot, 0])
+                if isinstance(rows, list):
+                    combined.extend(rows)
+            if origin is None:
+                origin = _safe_get(chunk, [6, 0])
+        return [None, None, None, [destinations], [prices], None, [origin]]
     # No usable payload. If Google rejected the request with a structured
     # ErrorResponse envelope, surface that as SwoopUpstreamError (consistent
     # with the shopping path) rather than a generic "missing payload" parse
@@ -211,10 +231,22 @@ def _parse_destination(
 def parse_explore_payload(
     inner: list[Any], *, origin: str, cabin: str = "economy",
     passengers: Passengers = Passengers(), max_stops: Optional[int] = None,
-    one_way: bool = False,
+    one_way: bool = False, nights: Optional[int] = None,
 ) -> ExploreResult:
     """Parse an Explore inner payload into public models."""
+    fares: dict[str, tuple[int, Optional[str], Optional[str]]] = {}
+    records = _safe_get(inner, [4, 0])
+    for record in records if isinstance(records, list) else []:
+        place_id = _safe_get(record, [0])
+        amount = _safe_get(record, [1, 0, 1])
+        if not isinstance(place_id, str) or type(amount) is not int or amount < 0:
+            continue
+        summary = _decode_price_info(record[1])
+        currency = summary.currency if summary and re.fullmatch(r"[A-Z]{3}", summary.currency) else None
+        airport = _opt_str(_safe_get(record, [6, 5]))
+        fares[place_id] = (amount, currency, airport)
     raw = _safe_get(inner, [3, 0])
+    seen: set[str] = set()
     destinations: list[ExploreDestination] = []
     if isinstance(raw, list):
         for row in raw:
@@ -226,7 +258,19 @@ def parse_explore_payload(
                     infants_on_lap=passengers.infants_on_lap,
                     max_stops=max_stops, one_way=one_way,
                 )
-                if dest is not None:
+                if dest is not None and dest.place_id not in seen:
+                    if nights is not None and not one_way and dest.departure_date and not dest.return_date:
+                        # The dated roundtrip slice pins the number of nights.
+                        try:
+                            dest.return_date = (date.fromisoformat(dest.departure_date) + timedelta(days=nights)).isoformat()
+                        except (ValueError, OverflowError):
+                            logger.debug("Invalid Explore departure date %r", dest.departure_date)
+                    fare = fares.get(dest.place_id)
+                    if fare is not None:
+                        dest.estimated_price, dest.currency, airport = fare
+                        if airport and re.fullmatch(r"[A-Z]{3}", airport):
+                            dest.destination = airport
+                    seen.add(dest.place_id)
                     destinations.append(dest)
     orow = _safe_get(inner, [6, 0])
     if isinstance(orow, list):
@@ -351,6 +395,9 @@ def fetch_explore(
     max_stops: Optional[int] = None,
     passengers: Passengers = Passengers(),
     transport: TransportConfig = TransportConfig(),
+    departure_date: Optional[str] = None,
+    nights: Optional[int] = None,
+    region: Optional[Region] = None,
 ) -> ExploreResult:
     """Fetch Explore destination suggestions from Google Flights."""
     client = client_for_session(transport, _get_client)
@@ -363,7 +410,8 @@ def fetch_explore(
 
     body = _encode_explore_f_req(
         _build_explore_payload(
-            origin, cabin=cabin, one_way=one_way, max_stops=max_stops, passengers=passengers
+            origin, cabin=cabin, one_way=one_way, max_stops=max_stops, passengers=passengers,
+            departure_date=departure_date, nights=nights, region=region,
         )
     )
     headers = {
@@ -371,6 +419,9 @@ def fetch_explore(
         "x-same-domain": "1",
         "referer": page_url,
     }
+
+    if transport.currency:
+        headers["x-goog-ext-259736195-jspb"] = _currency_header(transport.country, transport.currency)
 
     used_cache = False
 
@@ -385,7 +436,7 @@ def fetch_explore(
         inner = _extract_inner(res.text)
         return parse_explore_payload(
             inner, origin=origin, cabin=cabin, passengers=passengers,
-            max_stops=max_stops, one_way=one_way,
+            max_stops=max_stops, one_way=one_way, nights=nights,
         )
 
     # Cached bl/f.sid can go stale. A stale-session rejection (a generic parse

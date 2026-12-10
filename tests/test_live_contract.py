@@ -356,8 +356,8 @@ class TestBookingContract:
 class TestExploreContract:
     """Canary for the GetExploreDestinations RPC (destination discovery).
 
-    Explore returns metadata only (no price), so this asserts the structural
-    contract: a non-empty destination set with names + place ids, and the
+    Explore fares are optional. The structural contract includes a non-empty
+    destination set with names and place ids, and the
     one-way variant carrying no return dates. Count is geographic-scope-driven
     and variable, so we assert ``>= 1`` rather than an exact number.
     """

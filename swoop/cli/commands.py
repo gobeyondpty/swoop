@@ -1128,6 +1128,7 @@ def deals_cmd(
 
 @click.command("explore")
 @click.argument("origin", type=IATA_CODE)
+@click.option("--departure-date", type=DATE, help="Dated Explore search. For round trips use --trip-length N-N.")
 @click.option("-c", "--cabin", type=click.Choice(CABIN_CHOICES, case_sensitive=False),
               default="economy", show_default=True, help="Cabin class.")
 @click.option("--one-way", is_flag=True, default=False, help="One-way trip (default: roundtrip).")
@@ -1153,7 +1154,7 @@ def deals_cmd(
 @_output_options(["table", "json", "csv", "brief"])
 @click.pass_context
 def explore_cmd(
-    ctx, origin, cabin, one_way, nonstop, max_stops, passengers,
+    ctx, origin, cabin, one_way, departure_date, nonstop, max_stops, passengers,
     dest_whitelist, dest_blacklist, region_name, trip_length,
     country, currency, proxy, timeout, retries,
     limit, output_format, no_color, quiet, verbose,
@@ -1204,7 +1205,7 @@ def explore_cmd(
             # explore() applies the client-side discovery filters (and rejects
             # --trip-length + --one-way) — the same logic library callers get.
             result = swoop.explore(
-                origin, cabin=cabin, one_way=one_way, max_stops=stops,
+                origin, cabin=cabin, one_way=one_way, departure_date=departure_date, max_stops=stops,
                 passengers=pax,
                 destinations=list(dest_whitelist) or None,
                 exclude_destinations=list(dest_blacklist) or None,
