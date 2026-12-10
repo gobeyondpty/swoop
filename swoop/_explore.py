@@ -370,18 +370,16 @@ def _get_browser_params(
         return params, False
 
 
-def _explore_rpc_url(rpc_url: str, params: dict[str, str]) -> str:
-    """Append the bl/f.sid session query to the RPC URL."""
-    if not params:
+def _explore_rpc_url(rpc_url: str, params: dict[str, str], currency: Optional[str] = None) -> str:
+    """Append the display currency and available session parameters."""
+    query_params = {"curr": currency.upper()} if currency else {}
+    if params:
+        query_params.update(params)
+        query_params.update({"hl": "en-US", "soc-app": "162", "soc-platform": "1",
+                             "soc-device": "1", "rt": "c"})
+    if not query_params:
         return rpc_url
-    query = urllib.parse.urlencode({
-        **params,
-        "hl": "en-US",
-        "soc-app": "162",
-        "soc-platform": "1",
-        "soc-device": "1",
-        "rt": "c",
-    })
+    query = urllib.parse.urlencode(query_params)
     separator = "&" if "?" in rpc_url else "?"
     return f"{rpc_url}{separator}{query}"
 
@@ -418,6 +416,7 @@ def fetch_explore(
         "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
         "x-same-domain": "1",
         "referer": page_url,
+        "origin": "https://www.google.com",
     }
 
     if transport.currency:
@@ -431,7 +430,7 @@ def fetch_explore(
             client, page_url, key=cache_key, transport=transport, force_refresh=force_refresh
         )
         used_cache = from_cache
-        rpc_url = _explore_rpc_url(rpc_base, params)
+        rpc_url = _explore_rpc_url(rpc_base, params, transport.currency)
         res = _post_with_retry(client, rpc_url, body, headers, transport=transport)
         inner = _extract_inner(res.text)
         return parse_explore_payload(

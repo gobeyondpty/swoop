@@ -216,7 +216,7 @@ class TestParse:
 
 class TestFetchExplore:
     def test_end_to_end_mocked(self, monkeypatch):
-        from swoop import _explore
+        from swoop import TransportConfig, _explore
         _explore._browser_params_cache.clear()
 
         page_html = 'x"cfb2h":"BL123"y"FdrFJe":"SID123"z'
@@ -233,16 +233,19 @@ class TestFetchExplore:
                 return FakeRes(page_html)
 
             def post(self, url, content=None, **kw):
+                captured["headers"] = kw["headers"]
                 captured["url"] = url
                 captured["body"] = content
                 return FakeRes(body_text)
 
         monkeypatch.setattr(_explore, "_get_client", lambda *a, **k: FakeClient())
-        result = _explore.fetch_explore("JFK")
+        result = _explore.fetch_explore("JFK", transport=TransportConfig(country="GB", currency="EUR"))
         assert result.origin == "JFK"
         assert len(result.destinations) > 0
         assert b"f.req=" in captured["body"]
         assert "bl=BL123" in captured["url"]
+        assert "gl=GB" in captured["url"] and "curr=EUR" in captured["url"]
+        assert captured["headers"]["origin"] == "https://www.google.com"
 
     def test_browser_params_cached_across_calls(self, monkeypatch):
         from swoop import _explore
