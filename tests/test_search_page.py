@@ -62,6 +62,8 @@ def test_default_basic_exclusion_is_encoded(rejected_exit):
     params = parse_qs(urlparse(rejected_exit.gets[0][0]).query)
     info = PB.Info.FromString(base64.b64decode(params['tfs'][0]))
     assert info.exclude_basic_economy
+    assert params["tfu"] == ["EgYIABAAGAA"]
+    assert urlparse(rejected_exit.gets[0][0]).path == "/travel/flights/search"
 
 
 @pytest.mark.parametrize('excluded', [False, True])
@@ -238,11 +240,21 @@ def test_other_rpc_errors_do_not_trigger_page_fetch(rejected_exit, status):
     assert not rejected_exit.gets
 
 
-def test_detailed_internal_error_does_not_trigger_page_fetch(rejected_exit):
-    rejected_exit.rejection = ['wrb.fr', None, None, None, None,
-                              [13, None, [['type.googleapis.com/travel.frontend.flights.ErrorResponse']]]]
-    with pytest.raises(SwoopUpstreamError):
-        swoop.search('JFK', 'LAX', '2026-11-15')
+@pytest.mark.parametrize("status", [9, 13])
+def test_detailed_shopping_failure_uses_one_limited_page(rejected_exit, status):
+    rejected_exit.rejection = ["wrb.fr", None, None, None, None,
+                               [status, None, [["type.googleapis.com/travel.frontend.flights.ErrorResponse"]]]]
+    result = swoop.search("PTY", "MIA", "2027-02-10", max_stops=0, include_basic_economy=True)
+    assert result.results and result.result_scope == "limited"
+    assert len(rejected_exit.posts) == len(rejected_exit.gets) == 1
+    assert "tfu" not in parse_qs(urlparse(rejected_exit.gets[0][0]).query)
+
+
+def test_unsupported_page_constraints_keep_original_precondition(rejected_exit):
+    rejected_exit.rejection = ["wrb.fr", None, None, None, None, [9]]
+    with pytest.raises(SwoopUpstreamError) as error:
+        swoop.search_raw("PTY", "MIA", "2027-02-10", earliest_departure=6)
+    assert error.value.grpc_code == 9
     assert not rejected_exit.gets
 
 

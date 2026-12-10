@@ -344,13 +344,12 @@ def _search_from_legs(
         with measure_decode(transport):
             result = _parse_rpc_response(res.text)
     except SwoopUpstreamError as exc:
-        # Some exits reject unsigned RPCs while serving the same inventory in
-        # the public search page. Only the observed compact INTERNAL rejection
-        # gets one alternate-transport attempt; detailed outages still raise.
-        if transport.fallback_proxies or exc.grpc_code != 13 or exc.type_url is not None:
-            raise
-        from ._search_page import fetch_search_page
+        from ._search_page import fetch_search_page, supports_search_page
 
+        # The public results page can still contain flights when shopping
+        # reports INTERNAL or FAILED_PRECONDITION on a valid search.
+        if transport.fallback_proxies or exc.grpc_code not in (9, 13) or not supports_search_page(legs):
+            raise
         remaining_timeout(deadline)
         result = fetch_search_page(
             _get_transport_client(transport), legs,
@@ -360,6 +359,8 @@ def _search_from_legs(
             exclude_separate_tickets=exclude_separate_tickets,
             _deadline=deadline,
         )
+        if (exc.type_url or exc.grpc_code == 9) and not (result.best or result.other):
+            raise  # An empty limited page cannot disprove an upstream outage.
     remaining_timeout(deadline)
     if isinstance(result, RawSearchResult):
         result._result_scope = result._result_scope or ("all" if show_all_results else "default")

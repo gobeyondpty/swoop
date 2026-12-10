@@ -32,8 +32,8 @@ line.** The specifics:
    can apply its own retry rather than swoop hard-coding one — a default that
    retried during a broad outage would turn a fleet of clients into a retry
    storm and deepen the upstream's gating of everyone. One exception is a
-   compact shopping rejection (status-only ``[13]``): supported unselected
-   searches try the public search page once over HTTP on the same exit.
+   shopping rejection with status 9 or 13. Supported unselected searches try
+   the public search page once on the same connection route.
 
 ``SwoopUpstreamError.grpc_code`` carries the status; ``_GRPC_CODE_NAMES`` labels
 the known codes.

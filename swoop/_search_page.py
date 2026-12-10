@@ -41,6 +41,17 @@ def _page_payload(html: str) -> list[Any]:
     return payload
 
 
+def supports_search_page(legs: list[dict[str, Any]]) -> bool:
+    """The public page supports unselected one-way and symmetric return trips."""
+    if len(legs) not in (1, 2) or any(leg.get("selected_legs") for leg in legs):
+        return False
+    if any(leg.get(key) is not None for leg in legs for key in _WINDOWS):
+        return False
+    return len(legs) == 1 or (
+        legs[0]["origin"] == legs[1]["destination"] and legs[0]["destination"] == legs[1]["origin"]
+    )
+
+
 def fetch_search_page(
     client: Any, legs: list[dict[str, Any]], *, cabin: CabinClass,
     passengers: Passengers, sort: int, exclude_basic_economy: bool,
@@ -57,13 +68,6 @@ Selected itineraries and multi-city need the RPC. Time windows have no known
 TFS encoding here; reject them rather than return flights ignoring the intent.
 """
     deadline = transport_deadline(transport.timeout, _deadline)
-    if (not 1 <= len(legs) <= 2
-            or any(leg.get("selected_legs") for leg in legs)
-            or any(leg.get(key) is not None for leg in legs for key in _WINDOWS)
-            or (len(legs) == 2 and (
-                legs[0]["origin"] != legs[1]["destination"]
-                or legs[0]["destination"] != legs[1]["origin"]))):
-        raise SwoopUpstreamError(13)
     tfs = TFSData(
         flight_data=[],
         seat=CABIN_CLASS_MAP[cabin], trip=2 if len(legs) == 1 else 1,
@@ -85,6 +89,9 @@ TFS encoding here; reject them rather than return flights ignoring the intent.
             min_layover_duration=leg.get("min_layover_duration"), max_layover_duration=leg.get("max_layover_duration"),
         )
     params = {"tfs": base64.b64encode(info.SerializeToString()).decode(), "hl": "en"}
+    if exclude_basic_economy:
+        # The results page uses this fare-view setting alongside TFS field 25.
+        params["tfu"] = "EgYIABAAGAA"
     if transport.currency:
         params["curr"] = transport.currency
     if transport.country:
@@ -93,7 +100,7 @@ TFS encoding here; reject them rather than return flights ignoring the intent.
     try:
         with measure_http(transport, "shopping", "page", "GET") as measurement:
             response = client.get(
-                "https://www.google.com/travel/flights?" + urlencode(params),
+                "https://www.google.com/travel/flights/search?" + urlencode(params),
                 headers={"accept": "text/html", "accept-language": "en-US,en;q=0.9"},
                 timeout=timeout,
             )

@@ -681,6 +681,10 @@ def test_public_search_raises_upstream_error_end_to_end(monkeypatch) -> None:
 
     monkeypatch.setattr(rpc, "_http_post", lambda *args, **kwargs: _FakeResponse())
 
+    from swoop import _search_page
+    monkeypatch.setattr(_search_page, "fetch_search_page", lambda *a, **kw: rpc.RawSearchResult())
+    monkeypatch.setattr(rpc, "_get_transport_client", lambda transport: object())
+
     with pytest.raises(rpc.SwoopUpstreamError) as excinfo:
         swoop.search("JFK", "LAX", "2026-03-15", max_stops=0)
     assert excinfo.value.grpc_code == 13
@@ -692,7 +696,7 @@ def test_regression_3213_search_past_booking_horizon_fails_before_rpc(monkeypatc
     from datetime import datetime, timedelta, timezone
 
     class _FakeResponse:
-        text = _SHOPPING_ERROR_RESPONSE
+        text = json.dumps([["wrb.fr", None, None, None, None, [3]]])
 
     calls: list[object] = []
     monkeypatch.setattr(rpc, "_http_post", lambda *args, **kwargs: calls.append(args) or _FakeResponse())
