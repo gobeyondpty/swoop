@@ -698,6 +698,7 @@ def search_cmd(
 @click.option("--infants-in-seat", type=int, default=0, show_default=True, help="Number of infants in seat.")
 @click.option("--infants-on-lap", type=int, default=0, show_default=True, help="Number of infants on lap.")
 @click.option("--max-stops", type=click.IntRange(0, 2), default=None)
+@click.option("--airline-direct-only", is_flag=True, help="Require a confirmed quote sold by an airline.")
 @click.option("--include-basic", is_flag=True, default=False, help="Include basic economy fares.")
 @click.option("--country", type=str, default=None, help="Point-of-sale country code (e.g. GB, DE). Affects currency and fares.")
 @click.option("--currency", type=str, default=None, help="Display currency (e.g. EUR), independent of --country.")
@@ -711,7 +712,7 @@ def price_cmd(
     selector,
     depart, return_leg, leg, cabin, passengers,
     children, infants_in_seat, infants_on_lap,
-    max_stops, include_basic,
+    max_stops, include_basic, airline_direct_only,
     country, currency, proxy,
     timeout, retries,
     output_format, no_color, quiet, verbose,
@@ -843,7 +844,7 @@ def price_cmd(
         with spinner:
             if has_selector:
                 transport = swoop.TransportConfig(timeout=timeout, retries=retries, country=country, currency=currency, proxy=proxy)
-                result = swoop.price_selector(selector, transport=transport)
+                result = swoop.price_selector(selector, transport=transport, airline_direct_only=airline_direct_only)
             elif has_leg:
                 pax = swoop.Passengers(
                     adults=passengers,
@@ -874,6 +875,7 @@ def price_cmd(
                     cabin=cabin,
                     passengers=pax,
                     include_basic_economy=include_basic,
+                    airline_direct_only=airline_direct_only,
                     transport=transport,
                 )
             else:
@@ -908,6 +910,7 @@ def price_cmd(
                     passengers=pax,
                     max_stops=max_stops,
                     include_basic_economy=include_basic,
+                    airline_direct_only=airline_direct_only,
                     transport=transport,
                 )
     except ValueError as e:
@@ -917,7 +920,9 @@ def price_cmd(
         handle_rpc_error(e, err=err, ctx=ctx)
 
     if result is None:
-        if has_selector:
+        if airline_direct_only:
+            err.print("[yellow]No confirmed airline-direct fare for the requested itinerary.[/yellow]")
+        elif has_selector:
             err.print("[yellow]Selected itinerary no longer exists.[/yellow]")
         elif has_leg:
             err.print("[yellow]Selected itinerary was not found for the requested trip.[/yellow]")

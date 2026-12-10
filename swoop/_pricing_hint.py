@@ -240,7 +240,8 @@ def matching_booking_options(options: list[BookingOption], itineraries: list[Iti
 
 def try_hint_price(payload: dict[str, Any], *, transport: TransportConfig,
                    deadline: Optional[float], load: Callable[..., list[BookingOption]],
-                   eligible: Callable[..., list[BookingOption]]) -> tuple[Optional[PriceResult], int]:
+                   eligible: Callable[..., list[BookingOption]],
+                   airline_direct_only: bool = False) -> tuple[Optional[PriceResult], int]:
     """Try one authoritative booking RPC; zero attempts for ineligible hints."""
     hint = payload.get("pricing_hint")
     try:
@@ -284,6 +285,8 @@ def try_hint_price(payload: dict[str, Any], *, transport: TransportConfig,
         return None, 1
     _require_budget(deadline)
     options = matching_booking_options(options, itineraries)
+    if airline_direct_only:
+        options = [option for option in options if option.is_airline_direct]
     choices = eligible(options, payload["include_basic_economy"], cabin=payload["cabin"])
     _require_budget(deadline)
     if payload.get("max_price") is not None:

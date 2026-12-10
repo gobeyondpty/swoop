@@ -519,6 +519,7 @@ def price_legs(
     exclude_connecting_airports: Optional[list[str]] = None,
     min_layover_duration: Optional[int] = None,
     max_layover_duration: Optional[int] = None,
+    airline_direct_only: bool = False,
 ) -> Optional[PriceResult]:
     """Look up the current bookable fare using explicit leg definitions.
 
@@ -527,6 +528,8 @@ def price_legs(
         cabin: Cabin class (default ``"economy"``).
         passengers: Passenger counts (default ``Passengers()``).
         include_basic_economy: Include basic economy fares (default ``False``).
+        airline_direct_only: Require a confirmed airline-sold booking option.
+            Returns no quote when the selected itinerary has no eligible airline offer.
         transport: HTTP transport configuration (default ``TransportConfig()``).
 
     Returns:
@@ -590,6 +593,7 @@ def price_legs(
         cabin=cabin,
         passengers=passengers,
         include_basic_economy=include_basic_economy,
+        airline_direct_only=airline_direct_only,
         transport=transport,
         rpc_calls=rpc_calls,
         selections=selections,
@@ -602,6 +606,7 @@ def price_selector(
     *,
     transport: TransportConfig = TransportConfig(),
     time_budget: Optional[float] = None,
+    airline_direct_only: bool = False,
 ) -> Optional[PriceResult]:
     """Look up the current bookable fare for an itinerary selector.
 
@@ -610,6 +615,8 @@ def price_selector(
 
     Args:
         selector: Opaque selector from :func:`search` or :func:`search_legs`.
+        airline_direct_only: Require a confirmed airline-sold booking option.
+            Returns no quote when the selected itinerary has no eligible airline offer.
         transport: HTTP transport configuration (default ``TransportConfig()``).
 
     Returns:
@@ -622,7 +629,8 @@ def price_selector(
             ErrorResponse envelope — an upstream outage, distinct from an empty
             result. See :func:`search` for the full transport-error set.
     """
-    return price_trip_selector(selector, transport=transport, time_budget=time_budget)
+    return price_trip_selector(selector, transport=transport, time_budget=time_budget,
+                               airline_direct_only=airline_direct_only)
 
 
 def check_price(
@@ -647,6 +655,7 @@ def check_price(
     exclude_connecting_airports: Optional[list[str]] = None,
     min_layover_duration: Optional[int] = None,
     max_layover_duration: Optional[int] = None,
+    airline_direct_only: bool = False,
 ) -> Optional[PriceResult]:
     """Look up the current bookable fare for a specific flight.
 
@@ -665,6 +674,8 @@ def check_price(
         passengers: Passenger counts (default ``Passengers()``).
         max_stops: Maximum stops (default any).
         include_basic_economy: Include basic economy fares (default ``False``).
+        airline_direct_only: Require a confirmed airline-sold booking option.
+            Returns no quote when the selected itinerary has no eligible airline offer.
         transport: HTTP transport configuration (default ``TransportConfig()``).
 
     Returns:
@@ -766,6 +777,7 @@ def check_price(
         cabin=cabin,
         passengers=passengers,
         include_basic_economy=include_basic_economy,
+        airline_direct_only=airline_direct_only,
         transport=transport,
         rpc_calls=rpc_calls,
         selections=selections,
@@ -916,7 +928,7 @@ def search_deal(
 
 
 def _price_cheapest(
-    result: SearchResult, transport: TransportConfig
+    result: SearchResult, transport: TransportConfig, *, airline_direct_only: bool
 ) -> Optional[PriceResult]:
     """Price the cheapest itinerary in a search result, or ``None`` if empty.
 
@@ -931,13 +943,14 @@ def _price_cheapest(
         result.results,
         key=lambda opt: opt.price if opt.price is not None else float("inf"),
     )
-    return price_selector(cheapest.selector, transport=transport)
+    return price_selector(cheapest.selector, transport=transport, airline_direct_only=airline_direct_only)
 
 
 def price_deal(
     deal: "Deal",
     *,
     transport: TransportConfig = TransportConfig(),
+    airline_direct_only: bool = False,
 ) -> Optional[PriceResult]:
     """Get the current bookable price for a :class:`Deal`.
 
@@ -948,6 +961,8 @@ def price_deal(
 
     Args:
         deal: A :class:`Deal` from :func:`deals`.
+        airline_direct_only: Require a confirmed airline-sold booking option.
+            Returns no quote when the selected itinerary has no eligible airline offer.
         transport: HTTP transport configuration (default ``TransportConfig()``).
 
     Returns:
@@ -959,7 +974,7 @@ def price_deal(
             result. See :func:`search` for the full transport-error set.
     """
     result = search(expand_legs=True, transport=transport, **deal.to_search_kwargs())
-    return _price_cheapest(result, transport)
+    return _price_cheapest(result, transport, airline_direct_only=airline_direct_only)
 
 
 # ---------------------------------------------------------------------------
@@ -1063,6 +1078,7 @@ def price_explore(
     destination: ExploreDestination,
     *,
     transport: TransportConfig = TransportConfig(),
+    airline_direct_only: bool = False,
 ) -> Optional[PriceResult]:
     """Get the current bookable price for an explore destination.
 
@@ -1078,6 +1094,8 @@ def price_explore(
 
     Args:
         destination: An :class:`ExploreDestination` from :func:`explore`.
+        airline_direct_only: Require a confirmed airline-sold booking option.
+            Returns no quote when the selected itinerary has no eligible airline offer.
         transport: HTTP transport configuration (default ``TransportConfig()``).
 
     Returns:
@@ -1089,7 +1107,7 @@ def price_explore(
             result. See :func:`search` for the full transport-error set.
     """
     result = search(expand_legs=True, transport=transport, **destination.to_search_kwargs())
-    return _price_cheapest(result, transport)
+    return _price_cheapest(result, transport, airline_direct_only=airline_direct_only)
 
 
 def price_explore_all(
@@ -1097,6 +1115,7 @@ def price_explore_all(
     *,
     max_workers: int = 4,
     transport: TransportConfig = TransportConfig(),
+    airline_direct_only: bool = False,
 ) -> list[Optional[PriceResult]]:
     """Price many explore destinations concurrently.
 
@@ -1111,6 +1130,8 @@ def price_explore_all(
             matching :func:`deals`'s multi-origin cap — each pricing call is
             itself several RPCs, so a higher fan-out invites Google's rate
             limiter).
+        airline_direct_only: Require a confirmed airline-sold booking option.
+            Returns no quote when the selected itinerary has no eligible airline offer.
         transport: HTTP transport configuration (default ``TransportConfig()``).
 
     Returns:
@@ -1151,7 +1172,7 @@ def price_explore_all(
         if rate_limited.is_set():
             return  # a 429 already fired — don't pile more load onto the limiter
         try:
-            results[index] = price_explore(dest, transport=transport)
+            results[index] = price_explore(dest, transport=transport, airline_direct_only=airline_direct_only)
         except ValueError:
             # Missing airport code / departure date — a permanent, per-item
             # data gap. Skip it silently (expected).

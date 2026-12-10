@@ -537,7 +537,7 @@ class TestSearchSignature:
             "min_layover_duration",
             "max_layover_duration",
         ]
-        assert param_names == expected
+        assert param_names == [*expected, "airline_direct_only"]
 
     def test_search_legs_params(self):
         sig = inspect.signature(swoop.search_legs)
@@ -568,12 +568,12 @@ class TestSearchSignature:
             "min_layover_duration",
             "max_layover_duration",
         ]
-        assert param_names == expected
+        assert param_names == [*expected, "airline_direct_only"]
 
     def test_price_selector_params(self):
         sig = inspect.signature(swoop.price_selector)
         param_names = list(sig.parameters.keys())
-        expected = ["selector", "transport", "time_budget"]
+        expected = ["selector", "transport", "time_budget", "airline_direct_only"]
         assert param_names == expected
 
     def test_search_next_leg_params(self):
@@ -610,7 +610,7 @@ class TestSearchSignature:
     def test_price_explore_params(self):
         sig = inspect.signature(swoop.price_explore)
         param_names = list(sig.parameters.keys())
-        assert param_names == ["destination", "transport"]
+        assert param_names == ["destination", "transport", "airline_direct_only"]
 
     def test_hotels_params(self):
         sig = inspect.signature(swoop.hotels)

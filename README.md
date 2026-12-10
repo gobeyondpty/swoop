@@ -344,6 +344,12 @@ for opt in options:
         print(f"  book at: {opt.booking_url}")
 ```
 
+For an airline-sold fare, pass `airline_direct_only=True` to `price_selector`,
+`check_price`, `price_legs`, or a discovery pricing helper. The CLI equivalent
+is `swoop price --airline-direct-only`. This mode requires a confirmed booking
+offer flagged by Google as airline-direct, applies your cabin and basic-economy
+filters, and returns `None` when the selected itinerary has no eligible offer.
+
 Each `BookingOption` is a booking *channel*, not just a fare tier: the
 operating airline (`is_airline_direct`) plus any OTAs Google offers (Expedia,
 FlightHub, …), each with its own `seller_code` and `booking_url`. If every
@@ -444,7 +450,7 @@ for d in result.destinations[:5]:
     print(f"{d.destination_name:20} {d.destination}  {d.departure_date}")
 
 # Request a separate itinerary and booking lookup for a chosen destination:
-priced = price_explore(result.destinations[0])
+priced = price_explore(result.destinations[0], airline_direct_only=True)
 if priced:
     print(f"${priced.price}")
 

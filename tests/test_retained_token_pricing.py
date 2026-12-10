@@ -483,3 +483,30 @@ def test_invalid_context_cannot_use_a_retained_token_even_with_a_matching_digest
     monkeypatch.setattr(selection, "_search_from_legs", lambda *_a, **_k: pytest.fail("invalid context shopped"))
     monkeypatch.setattr(selection, "get_trip_booking_results", lambda *_a, **_k: pytest.fail("invalid context booked"))
     assert selection.price_trip_selector(_encode(payload)) is None
+
+
+@pytest.mark.parametrize("use_hint", [True, False])
+@pytest.mark.parametrize("direct_price", [820, None])
+def test_airline_direct_selector_requires_confirmed_eligible_airline(monkeypatch, use_hint, direct_price):
+    from swoop import price_selector
+
+    selector, legs, trips = _source()
+    if not use_hint:
+        payload = selection.decode_trip_selector(selector)
+        payload.pop("pricing_hint")
+        selector = _encode(payload)
+    _replay(monkeypatch, trips)
+
+    ota = _option(trips, 779)
+    airline_basic = replace(_option(trips, 790, basic=True), is_airline_direct=True)
+    options = [ota, airline_basic]
+    if direct_price is not None:
+        options.append(replace(_option(trips, direct_price), is_airline_direct=True))
+    monkeypatch.setattr(selection, "get_trip_booking_results", lambda *a, **kw: options)
+
+    result = price_selector(selector, transport=TransportConfig(country="US"), airline_direct_only=True)
+    if direct_price is None:
+        assert result is None
+    else:
+        assert result is not None and result.price == direct_price and not result.is_estimate
+        assert all(option.is_airline_direct for option in result.booking_options)

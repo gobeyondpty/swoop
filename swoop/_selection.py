@@ -717,6 +717,7 @@ def price_selected_trip(
     rpc_calls: int = 0,
     selections: Optional[list[str]] = None,
     deadline: Optional[float] = None,
+    airline_direct_only: bool = False,
     strict_booking_manifest: bool = False,
     carry_on_bags: int = 0,
     checked_bags: int = 0,
@@ -765,13 +766,15 @@ def price_selected_trip(
             # (parse, transient HTTP) stay best-effort and degrade to base_price.
             raise
         except SwoopError as exc:
-            if strict_booking_manifest:
+            if strict_booking_manifest or airline_direct_only:
                 raise
             logger.debug("Trip booking lookup failed: %s", exc)
 
     _budget_transport(transport, deadline)
     if strict_booking_manifest:
         booking_options = matching_booking_options(booking_options, itineraries)
+    if airline_direct_only:
+        booking_options = [option for option in booking_options if option.is_airline_direct]
     if booking_options:
         eligible = _eligible_booking_options(
             booking_options,
@@ -797,7 +800,8 @@ def price_selected_trip(
 
     _budget_transport(transport, deadline)
     if (
-        base_price is None
+        airline_direct_only
+        or base_price is None
         or base_price <= 0
         or (max_price is not None and base_price > max_price)
     ):
@@ -881,6 +885,7 @@ def price_trip_selector(
     *,
     transport: TransportConfig = TransportConfig(),
     time_budget: Optional[float] = None,
+    airline_direct_only: bool = False,
 ) -> Optional[PriceResult]:
     deadline = _deadline(time_budget)
     if deadline is not None:
@@ -895,7 +900,7 @@ def price_trip_selector(
         transport = _selector_transport(decoded, transport)
         strict_manifest = isinstance(decoded.get("pricing_hint"), dict)
         hinted, hint_attempts = try_hint_price(decoded, transport=transport, deadline=deadline,
-            load=get_trip_booking_results, eligible=_eligible_booking_options)
+            load=get_trip_booking_results, eligible=_eligible_booking_options, airline_direct_only=airline_direct_only)
         if hinted is not None:
             return hinted
         payload, request_legs, itineraries, rpc_calls = resolve_trip_selector(
@@ -919,6 +924,7 @@ def price_trip_selector(
         deadline=deadline,
         exclude_separate_tickets=payload["exclude_separate_tickets"],
         strict_booking_manifest=strict_manifest,
+        airline_direct_only=airline_direct_only,
     )
 
 

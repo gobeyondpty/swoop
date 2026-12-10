@@ -1187,11 +1187,11 @@ class TestPriceCommand:
         mock_price_selector.return_value = PriceResult(price=342, fare_brand="Main Cabin", rpc_calls=1)
         runner = CliRunner()
         result = runner.invoke(main, [
-            "price", "--selector", "selector-1", "-q",
+            "price", "--selector", "selector-1", "--airline-direct-only", "-q",
         ])
         assert result.exit_code == 0
         from swoop.models import TransportConfig
-        mock_price_selector.assert_called_once_with("selector-1", transport=TransportConfig(timeout=90, retries=2, country=None, proxy=None))
+        mock_price_selector.assert_called_once_with("selector-1", transport=TransportConfig(), airline_direct_only=True)
 
 
 # ---------------------------------------------------------------------------
@@ -1565,6 +1565,7 @@ class TestNewFlags:
         from swoop.models import TransportConfig
         mock_ps.assert_called_once_with(
             "sel-1", transport=TransportConfig(timeout=90, retries=2, country="DE", proxy="http://proxy:8080"),
+            airline_direct_only=False,
         )
 
     def test_search_help_shows_new_flags(self):

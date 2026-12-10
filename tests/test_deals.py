@@ -694,14 +694,15 @@ class TestDealBridges:
 
         captured = {}
 
-        def fake_price_selector(selector, *, transport):
+        def fake_price_selector(selector, *, transport, airline_direct_only):
+            assert airline_direct_only is True
             captured["selector"] = selector
             return swoop.PriceResult(price=290, currency="EUR")
 
         monkeypatch.setattr(swoop, "search", fake_search)
         monkeypatch.setattr(swoop, "price_selector", fake_price_selector)
         d = self._deal()
-        result = swoop.price_deal(d)
+        result = swoop.price_deal(d, airline_direct_only=True)
         assert captured["selector"] == "cheap-sel"
         assert result is not None and result.price == 290
 
