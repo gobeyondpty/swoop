@@ -331,15 +331,15 @@ def _pricing_options(f):
     options = [
         click.option(
             "--carry-on-bags",
-            type=click.IntRange(0, 1),
+            type=click.IntRange(0, 9),
             default=0,
-            help="Carry-on bags per passenger.",
+            help="Carry-on bags for the whole party, at most one per seat.",
         ),
         click.option(
             "--checked-bags",
-            type=click.IntRange(0, 2),
+            type=click.IntRange(0, 9),
             default=0,
-            help="Checked bags per passenger.",
+            help="Checked bags for the whole party, at most one per seat.",
         ),
         click.option(
             "--max-price",

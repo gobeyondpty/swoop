@@ -260,8 +260,8 @@ def search_legs(
             ErrorResponse envelope — an upstream outage, distinct from an empty
             result. See :func:`search` for the full transport-error set.
 
-    ``carry_on_bags`` (0–1) and ``checked_bags`` (0–2) request bags per
-    passenger. ``max_price`` is a ceiling in display-currency major units.
+    ``carry_on_bags`` and ``checked_bags`` are totals for the whole party, at
+    most one of each per seat. ``max_price`` is a ceiling in display-currency major units.
     Duration and layover limits, where accepted, are in minutes.
     """
     _validate_leg_search_inputs(legs, cabin=cabin, passengers=passengers)
@@ -404,8 +404,8 @@ def search(
         # Business class, nonstop only
         results = search("LAX", "NRT", "2026-06-15", cabin="business", max_stops=0)
 
-    ``carry_on_bags`` (0–1) and ``checked_bags`` (0–2) request bags per
-    passenger. ``max_price`` is a ceiling in display-currency major units.
+    ``carry_on_bags`` and ``checked_bags`` are totals for the whole party, at
+    most one of each per seat. ``max_price`` is a ceiling in display-currency major units.
     Duration and layover limits, where accepted, are in minutes.
     """
     # Parse flight number filter if provided
@@ -540,8 +540,8 @@ def price_legs(
             ErrorResponse envelope — an upstream outage, distinct from an empty
             result. See :func:`search` for the full transport-error set.
 
-    ``carry_on_bags`` (0–1) and ``checked_bags`` (0–2) request bags per
-    passenger. ``max_price`` is a ceiling in display-currency major units.
+    ``carry_on_bags`` and ``checked_bags`` are totals for the whole party, at
+    most one of each per seat. ``max_price`` is a ceiling in display-currency major units.
     Duration and layover limits, where accepted, are in minutes.
     """
     if len(legs) == 0:
@@ -704,8 +704,8 @@ def check_price(
         if result:
             print(f"${result.price} roundtrip")
 
-    ``carry_on_bags`` (0–1) and ``checked_bags`` (0–2) request bags per
-    passenger. ``max_price`` is a ceiling in display-currency major units.
+    ``carry_on_bags`` and ``checked_bags`` are totals for the whole party, at
+    most one of each per seat. ``max_price`` is a ceiling in display-currency major units.
     Duration and layover limits, where accepted, are in minutes.
     """
     # Parse requested flight numbers for airline narrowing

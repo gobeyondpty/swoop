@@ -67,11 +67,11 @@ This is the data behind Google Flights' "Price insights" panel. Not currently ac
 | Index | Type | Meaning | Example |
 |-------|------|---------|---------|
 | **[0]** | int | **Price level indicator** — observed values: 1 (low), 3 (high), 5 (very high). Scale and exact breakpoints TBD | 3 |
-| **[1]** | [null, int] | **Current/typical price** (USD) | [null, 321] |
-| **[2]** | [null, int] | **Low price** for this route (USD) | [null, 264] |
-| **[3]** | [null, int] | **Price difference** from typical (negative = cheaper) | [null, -57] |
-| **[4]** | [null, int] | **Lowest price seen** in tracking window | [null, 225] |
-| **[5]** | [null, int] | **Highest price seen** in tracking window | [null, 395] |
+| **[1]** | [null, int] | **Current cheapest fare** | [null, 321] |
+| **[2]** | [null, int] | **Typical price** (reference fare inside the band) | [null, 264] |
+| **[3]** | [null, int] | Typical minus current ([2] - [1]) | [null, -57] |
+| **[4]** | [null, int] | **Low end of the typical band** | [null, 225] |
+| **[5]** | [null, int] | **High end of the typical band** | [null, 395] |
 | **[6]** | int | **Flag** — always 1 in observed data | 1 |
 | **[7]** | [int, [null, int]] | **Time period metadata** — first value may be months of history, second is delta or threshold | [5, [null, 35]] |
 | **[8-9]** | null | Unused | — |
@@ -601,7 +601,7 @@ filters[1]  = main filter block:
   [1][5]    = seat type (1=economy, 2=premium-economy, 3=business, 4=first)
   [1][6]    = passengers [adults, children, infants_seat, infants_lap]
   [1][7]    = [null, max_price]            # major units of display currency; null when unset
-  [1][10]   = [carry_on, checked]           # requested bags per passenger; null when both zero
+  [1][10]   = [carry_on, checked]           # requested bags for the whole party, one per seat; null when both zero
   [1][13]   = segments array (outbound + optional return)
   [1][17]   = 1 (constant)
 filters[2]  = sort order (1=top, 2=cheapest, 3=dep_time, 4=arr_time, 5=duration)

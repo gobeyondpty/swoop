@@ -90,7 +90,9 @@ def _validate_party(passengers: Passengers) -> None:
 
 def _validate_context(payload: dict[str, Any]) -> None:
     """Do not bypass the selector's original validation on the short path."""
-    _validate_pricing(payload.get("carry_on_bags", 0), payload.get("checked_bags", 0), payload.get("max_price"))
+    party = payload["passengers"]
+    party = party if isinstance(party, Passengers) else Passengers(**party)
+    _validate_pricing(payload.get("carry_on_bags", 0), payload.get("checked_bags", 0), payload.get("max_price"), party)
     validate_cabin(payload["cabin"])
     if not isinstance(payload["include_basic_economy"], bool):
         raise ValueError("invalid selector fare filter")

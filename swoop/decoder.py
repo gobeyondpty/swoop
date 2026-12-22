@@ -353,38 +353,23 @@ class PriceInsightPoint:
 
 @dataclass
 class PriceInsights:
-    """Google Flights' price-insights panel (``data[5]``).
+    """Google Flights' price-insights panel (``data[5]``), for the cabin searched.
 
-    Prices are in the response currency's major unit. This block is ``null``
-    from the shopping RPC and only rides the HTML/SSR page payload, so it is
-    populated whenever a caller decodes such a payload and absent otherwise.
+    Prices are in the response currency's major unit. The shopping RPC sends
+    ``null``; only the public page carries the block, and not when the search
+    excludes separate tickets (JFK-LAX round trip, live 2026-12-22).
 
-    Observed live 2026-10-11 (JFK->LAX 2026-11-15, economy/business/first):
-
-    * The block is **per search cabin**: economy and business returned the same
-      ~61 daily points but different values on every field, and premium economy
-      returned no block at all on that route. Read it for the cabin you asked
-      for, not as a route-wide statistic.
-    * ``history`` is one point per day ending today (61 points over the trailing
-      60 days), directly plottable.
-    * ``typical_price`` tracks the **current cheapest fare**, not a historical
-      average: it equalled both the page's cheapest row and the last history
-      point (229 economy, 805 business).
-    * ``lowest_seen`` / ``highest_seen`` are **not** the history's min/max; they
-      reflect a longer tracking window than the graph (economy 90/270 against a
-      178-249 series), so the band can sit outside the plotted range.
-
-    ``price_level`` is Google's raw indicator, exposed uninterpreted: 1, 3, 4 and
-    5 were all observed, and the scale and its breakpoints are not pinned, so do
-    not read it as a stable enum. ``data[5][6]`` is the cabin code
-    (1 economy / 3 business / 4 first observed) and is intentionally not exposed.
+    Google calls a fare "typical" while ``current_price`` is between
+    ``typical_low`` and ``typical_high``, and "high" above that (upstream
+    swoop 0.8, 12 live searches). The band is not the range of ``history``:
+    past fares can fall outside it. ``price_level`` is Google's raw indicator;
+    its scale is not pinned. ``data[5][3]`` is only typical minus current.
     """
-    price_level: Optional[int] = None       # [0] raw level indicator (1/3/4/5 observed; scale unpinned)
-    typical_price: Optional[int] = None     # [1][1] current cheapest fare (tracks the live best price)
-    low_price: Optional[int] = None         # [2][1] usual/low fare for the route
-    price_difference: Optional[int] = None  # [3][1] delta vs the usual band (negative = cheaper)
-    lowest_seen: Optional[int] = None       # [4][1] lowest over the tracking window (may predate the 60-day graph)
-    highest_seen: Optional[int] = None      # [5][1] highest over the tracking window (may predate the 60-day graph)
+    price_level: Optional[int] = None    # [0]
+    current_price: Optional[int] = None  # [1][1] cheapest fare now
+    typical_price: Optional[int] = None  # [2][1] reference fare inside the typical band
+    typical_low: Optional[int] = None    # [4][1]
+    typical_high: Optional[int] = None   # [5][1]
     destination_city: Optional[str] = None  # [12] destination city name
     history: List[PriceInsightPoint] = field(default_factory=list)  # [10][0] [[ts_ms, price], ...], one point/day
 
@@ -398,6 +383,8 @@ class RawSearchResult:
     price_insights: Optional[PriceInsights] = None
     _raw_result_count: Optional[int] = None
     _result_scope: Optional[str] = None
+    # Why this came from the public page, which carries only Google's short list.
+    _rejection: Optional[SwoopUpstreamError] = None
 
     def __repr__(self) -> str:
         return f"RawSearchResult(best={len(self.best)}, other={len(self.other)})"
@@ -752,8 +739,8 @@ def _decode_price_insights(data: list) -> Optional[PriceInsights]:
         [1]     [null, current/cheapest fare]
         [2]     [null, usual low fare]
         [3]     [null, difference from the usual band]
-        [4]     [null, lowest seen over the tracking window]
-        [5]     [null, highest seen over the tracking window]
+        [4]     [null, low end of Google's typical band]
+        [5]     [null, high end of Google's typical band]
         [6]     cabin code (not exposed)
         [10][0] [[timestamp_ms, price], ...]  (~60-point daily history)
         [12]    destination city name
@@ -786,20 +773,14 @@ def _decode_price_insights(data: list) -> Optional[PriceInsights]:
     city = _safe_get(block, [12])
     insights = PriceInsights(
         price_level=_number(_safe_get(block, [0])),
-        typical_price=_pair_price(1),
-        low_price=_pair_price(2),
-        price_difference=_pair_price(3),
-        lowest_seen=_pair_price(4),
-        highest_seen=_pair_price(5),
+        current_price=_pair_price(1),
+        typical_price=_pair_price(2),
+        typical_low=_pair_price(4),
+        typical_high=_pair_price(5),
         destination_city=city if isinstance(city, str) else None,
         history=history,
     )
-    if (insights.price_level is None and insights.typical_price is None
-            and insights.low_price is None and insights.price_difference is None
-            and insights.lowest_seen is None and insights.highest_seen is None
-            and insights.destination_city is None and not insights.history):
-        return None
-    return insights
+    return insights if insights != PriceInsights() else None
 
 
 def itinerary_matches_flight(

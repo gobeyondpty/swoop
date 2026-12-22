@@ -95,21 +95,20 @@ def test_failed_page_body_is_unknown_bytes_and_never_empty_inventory(rejected_ex
     assert snapshot.queries[0].outcome == "error"
 
 
-def test_empty_page_fallback_preserves_limited_coverage(rejected_exit):
+def test_empty_page_fallback_keeps_the_rejection(rejected_exit):
     rejected_exit.html = "AF_initDataCallback({key:'ds:1',data:" + json.dumps(make_full_response()) + "});"
     recorder = swoop.DiagnosticsRecorder()
-    result = swoop.search("JFK", "LAX", "2026-11-15", transport=swoop.TransportConfig(diagnostics=recorder, retries=0))
-    query = recorder.snapshot().queries[0]
-    assert result.results == [] and result.is_complete is False
-    assert query.outcome == "empty" and query.result_scope == "limited"
-    assert query.raw_result_count == query.decoded_result_count == 0
+    with pytest.raises(SwoopUpstreamError):
+        swoop.search("JFK", "LAX", "2026-11-15", transport=swoop.TransportConfig(diagnostics=recorder, retries=0))
+    snapshot = recorder.snapshot()
+    assert snapshot.page_attempts == 1 and snapshot.queries[0].outcome == "error"
 
 
 def test_unsupported_page_intent_does_not_invent_a_get_attempt(rejected_exit):
     recorder = swoop.DiagnosticsRecorder()
-    leg = rpc._normalize_rpc_leg("JFK", "LAX", "2026-11-15", earliest_departure=6)
+    legs = [rpc._normalize_rpc_leg("JFK", "LAX", "2026-11-15"), rpc._normalize_rpc_leg("LAX", "SFO", "2026-11-22")]
     with pytest.raises(SwoopUpstreamError) as raised:
-        rpc._search_from_legs([leg], transport=swoop.TransportConfig(diagnostics=recorder, retries=0))
+        rpc._search_from_legs(legs, transport=swoop.TransportConfig(diagnostics=recorder, retries=0))
     snapshot = recorder.snapshot()
     assert snapshot.http_attempts == 1 and snapshot.page_attempts == 0
     assert not rejected_exit.gets

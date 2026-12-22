@@ -12,6 +12,7 @@ from swoop import flights_pb2 as PB
 from swoop import rpc
 from swoop._search_page import _page_payload
 from swoop.decoder import detect_error_envelope
+from tests.factories import decode_f_req
 from swoop.exceptions import SwoopHTTPError, SwoopParseError, SwoopRateLimitError, SwoopUpstreamError
 
 
@@ -22,6 +23,7 @@ def rejected_exit(monkeypatch):
         gets = []
         posts = []
         status = 200
+        ran = None  # the request block the page claims; None echoes ours, as Google does
         html = "<script>AF_initDataCallback({key: 'ds:1', hash:'1', data:" + json.dumps(payload) + ", sideChannel: {}});</script>"
         rejection = ['wrb.fr', None, None, None, None, [13]]
         def post(self, *args, **kwargs):
@@ -29,7 +31,10 @@ def rejected_exit(monkeypatch):
             return SimpleNamespace(status_code=200, text=json.dumps([self.rejection]))
         def get(self, url, **kwargs):
             self.gets.append((url, kwargs))
-            return SimpleNamespace(status_code=self.status, text=self.html)
+            body = self.posts[-1][1]['content'].decode().removeprefix('f.req=')
+            ran = self.ran if self.ran is not None else decode_f_req(body)
+            echo = "<script>'ds:1' : {id:'abc',request:" + json.dumps(ran) + "}</script>"
+            return SimpleNamespace(status_code=self.status, text=echo + self.html)
     client = Client()
     monkeypatch.setattr(rpc, '_get_client', lambda *args: client)
     return client
@@ -174,12 +179,47 @@ def test_singleton_airport_lists_preserve_the_page_intent(rejected_exit):
     {'earliest_departure': 6}, {'latest_arrival': 23},
     {'selected_legs': [['JFK', '2026-11-15', 'LAX', None, 'AA', '1']]},
 ])
-def test_unsupported_constraints_remain_errors(rejected_exit, leg_changes, origin):
+def test_hours_and_selected_flights_reach_the_page(rejected_exit, leg_changes, origin):
     leg = rpc._normalize_rpc_leg(origin, 'LAX', '2026-11-15')
     leg.update(leg_changes)
+    assert rpc._search_from_legs([leg])._rejection.grpc_code == 13
+    params = parse_qs(urlparse(rejected_exit.gets[0][0]).query)
+    sent = PB.Info.FromString(base64.b64decode(params['tfs'][0])).data[0]
+    for name in ('earliest_departure', 'latest_departure', 'earliest_arrival', 'latest_arrival'):
+        assert (getattr(sent, name) if sent.HasField(name) else None) == leg_changes.get(name)
+    assert [(f.from_airport, f.date, f.to_airport, f.airline, f.flight_number) for f in sent.selected_flights] == [
+        (a, d, b, c, n) for a, d, b, _, c, n in leg_changes.get('selected_legs', [])]
+
+
+@pytest.mark.parametrize('tamper', [
+    lambda f: f[13][0][0][0][0].__setitem__(0, ''),       # airports blanked out
+    lambda f: f[13][0].__setitem__(2, None),              # departure hours dropped
+    lambda f: f.__setitem__(10, None),                    # bags dropped
+    lambda f: f.__setitem__(6, [1, 0, 0, 0]),             # party changed
+    lambda f: f[13][0].__setitem__(5, None),              # excluded airline dropped
+])
+def test_page_that_ran_another_search_keeps_the_rejection(rejected_exit, tamper):
+    leg = rpc._normalize_rpc_leg('JFK', 'LAX', '2026-11-15', earliest_departure=6, exclude_airlines=['DL'])
+    options = dict(passengers=swoop.Passengers(adults=2), checked_bags=2)
+    rejected_exit.ran = rpc._build_filters_from_legs([leg], **options)
+    tamper(rejected_exit.ran[1])
+    with pytest.raises(SwoopUpstreamError) as error:
+        rpc._search_from_legs([leg], **options)
+    assert error.value.grpc_code == 13 and len(rejected_exit.gets) == 1
+
+
+def test_flight_missing_from_the_short_page_list_is_not_reported_gone(rejected_exit):
+    from swoop import _selection
+    selector = swoop.search('JFK', 'LAX', '2026-11-15').results[0].selector
+    payload = _selection.decode_trip_selector(selector)
+    flights = payload['selected_legs'][0]
+    payload['query_legs'][0].update(origin=flights[0][0], date=flights[0][1], destination=flights[-1][2])
+    flights[0][5] = '9999'
+    payload.pop('pricing_hint', None)
+    payload['passengers'] = {'adults': 1, 'children': 0, 'infants_in_seat': 0, 'infants_on_lap': 0}
+    raw = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip('=')
     with pytest.raises(SwoopUpstreamError):
-        rpc._search_from_legs([leg])
-    assert not rejected_exit.gets
+        _selection.resolve_trip_selector(_selection.SELECTOR_PREFIX + raw)
 
 
 def test_multicity_does_not_become_oneway(rejected_exit):
@@ -218,11 +258,10 @@ def test_alternative_airport_fallback_errors_keep_one_request_budget(rejected_ex
     assert len(rejected_exit.posts) == len(rejected_exit.gets) == 1
 
 
-def test_empty_alternative_airport_page_stays_limited_empty(rejected_exit):
+def test_empty_page_proves_nothing(rejected_exit):
     rejected_exit.html = "AF_initDataCallback({key:'ds:1',data:[null,null,null,null]});"
-    result = swoop.search_raw(['JFK', 'EWR'], ['LAX', 'BUR'], '2026-10-26')
-    assert result.best == result.other == []
-    assert result._result_scope == 'limited'
+    with pytest.raises(SwoopUpstreamError):
+        swoop.search_raw(['JFK', 'EWR'], ['LAX', 'BUR'], '2026-10-26')
     assert len(rejected_exit.posts) == len(rejected_exit.gets) == 1
 
 
@@ -253,7 +292,10 @@ def test_detailed_shopping_failure_uses_one_limited_page(rejected_exit, status):
 def test_unsupported_page_constraints_keep_original_precondition(rejected_exit):
     rejected_exit.rejection = ["wrb.fr", None, None, None, None, [9]]
     with pytest.raises(SwoopUpstreamError) as error:
-        swoop.search_raw("PTY", "MIA", "2027-02-10", earliest_departure=6)
+        swoop.search_legs([
+            swoop.SearchLeg(date="2027-02-10", from_airport="PTY", to_airport="MIA"),
+            swoop.SearchLeg(date="2027-02-14", from_airport="MIA", to_airport="JFK"),
+        ])
     assert error.value.grpc_code == 9
     assert not rejected_exit.gets
 

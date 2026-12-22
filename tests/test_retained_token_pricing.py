@@ -439,7 +439,7 @@ def test_retained_booking_preserves_qpx_filters_and_currency(monkeypatch):
     selector = selection.encode_trip_selector(request_legs=legs, itineraries=trips,
         cabin="economy", include_basic_economy=False, exclude_separate_tickets=True,
         transport=TransportConfig(country="US", currency="JPY"),
-        carry_on_bags=1, checked_bags=2, max_price=400)
+        carry_on_bags=1, checked_bags=1, max_price=400)
     requests = []
     def book(_token, query, **kwargs):
         requests.append((query, kwargs))
@@ -450,11 +450,11 @@ def test_retained_booking_preserves_qpx_filters_and_currency(monkeypatch):
     assert result.currency == "JPY" and result.price == 375 and result.rpc_calls == 1
     query, kwargs = requests[0]
     assert query[0]["max_duration"] == 600 and query[0]["connecting_airports"] == ["ATL"]
-    assert kwargs["carry_on_bags"] == 1 and kwargs["checked_bags"] == 2 and kwargs["max_price"] == 400
+    assert kwargs["carry_on_bags"] == 1 and kwargs["checked_bags"] == 1 and kwargs["max_price"] == 400
     assert (kwargs["transport"].country, kwargs["transport"].currency) == ("US", "JPY")
 
 
-@pytest.mark.parametrize("field,value", [("carry_on_bags", 1), ("checked_bags", 2), ("max_price", 500), ("currency", "JPY")])
+@pytest.mark.parametrize("field,value", [("carry_on_bags", 1), ("checked_bags", 1), ("max_price", 500), ("currency", "JPY")])
 def test_changed_qpx_context_replays_instead_of_reusing_retained_token(monkeypatch, field, value):
     selector, _, trips = _source()
     payload = selection.decode_trip_selector(selector)

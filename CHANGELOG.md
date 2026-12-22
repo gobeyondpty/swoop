@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Bag counts are totals for the whole party**, at most one of each kind per
+  seat. Google drops the rest without a word, so `checked_bags=2` for one adult
+  returned the price with one bag. More now raises `ValueError`.
+- `PriceInsights` fields are named after what Google sends: `current_price`,
+  `typical_price`, `typical_low`, `typical_high` (were `typical_price`,
+  `low_price`, `lowest_seen`, `highest_seen`). `price_difference` is gone.
+- An empty public page after a rejected RPC raises the rejection instead of
+  returning an empty result.
+- A price check that leaves a flight open prices the cheapest one, not the first.
 - Update dependency minimums to primp 2.0.1, protobuf 7.36.2, Click 8.5.0,
   Rich 15.0.0, Babel 2.18.0, and Hatchling 1.32.4.
 - Update the validation extra to airportsdata 20260905 on Python 3.11+.
@@ -30,6 +39,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Searches with departure/arrival hours, and next-leg searches, fall back to the
+  public page when Google rejects the RPC.
+- A public page is accepted only if it ran the requested search.
+- A selected flight missing from the page's short list raises
+  `SwoopUpstreamError` instead of being reported as no longer available.
 - Under explicit routing, `request_timeout` caps each route's exchange and
   `timeout` bounds the whole failover, as documented. One shared per-request
   window had left each exit a third of it while the operation budget went unused.

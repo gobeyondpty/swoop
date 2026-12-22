@@ -12,7 +12,7 @@ from typing import Any, Optional
 from urllib.parse import urlencode
 
 from .builders import CABIN_CLASS_MAP, CabinClass, TFSData, _PBPassengers, _apply_tfs_leg
-from .decoder import RawSearchResult, decode_result
+from .decoder import RawSearchResult, _safe_get, decode_result
 from .exceptions import SwoopError, SwoopHTTPError, SwoopParseError, SwoopRateLimitError, SwoopTransportError, SwoopUpstreamError
 from ._transport_budget import remaining_timeout, transport_deadline
 from .models import Passengers, TransportConfig
@@ -22,7 +22,52 @@ from .diagnostics import measure_decode, measure_http
 _DATA_START = re.compile(
     r"AF_initDataCallback\(\{key:\s*['\"]ds:1['\"].*?\bdata\s*:", re.S,
 )
-_WINDOWS = ("earliest_departure", "latest_departure", "earliest_arrival", "latest_arrival")
+_REQUEST_START = re.compile(r"""['"]ds:1['"]\s*:\s*\{\s*id\s*:\s*['"]\w+['"]\s*,\s*request\s*:""")
+
+
+class PageMismatchError(SwoopParseError):
+    """The page answered a different search, so its flights are not ours."""
+
+
+def _intent(filters: Any) -> list[Any]:
+    """The parts of an RPC filter block that decide which flights come back."""
+    def codes(endpoint: Any) -> list[Any]:
+        return sorted(_safe_get(airport, [0]) or "" for airport in _safe_get(endpoint, [0]) or [])
+
+    def names(value: Any) -> list[Any]:
+        return sorted(value) if isinstance(value, list) else []
+
+    return [
+        _safe_get(filters, [2]), _safe_get(filters, [5]), _safe_get(filters, [6]),
+        _safe_get(filters, [7, 1]), _safe_get(filters, [10]) or [0, 0],
+        bool(_safe_get(filters, [18])), bool(_safe_get(filters, [28])),
+        [[
+            codes(_safe_get(leg, [0])), codes(_safe_get(leg, [1])),
+            [hour for hour in enumerate(_safe_get(leg, [2]) or []) if hour[1] is not None],
+            _safe_get(leg, [3]) or 0,
+            names(_safe_get(leg, [4])), names(_safe_get(leg, [5])),
+            _safe_get(leg, [6]), _safe_get(leg, [7]) or [], _safe_get(leg, [8]) or [],
+            names(_safe_get(leg, [9])), names(_safe_get(leg, [10])),
+            _safe_get(leg, [11]), _safe_get(leg, [12]),
+        ] for leg in _safe_get(filters, [13]) or []],
+    ]
+
+
+def _check_page_ran(html: str, filters: list[Any]) -> None:
+    """Accept a page only if the request it says it ran equals ours.
+
+    Google can drop a filter or blank the airports and still answer with
+    flights (seen by upstream swoop from cloud servers).
+    """
+    match = _REQUEST_START.search(html)
+    if match is None:
+        raise PageMismatchError("Search page does not say which search it ran")
+    try:
+        ran = json.JSONDecoder().raw_decode(html[match.end():].lstrip())[0]
+    except ValueError as exc:
+        raise PageMismatchError("Search page request is not valid JSON") from exc
+    if _intent(_safe_get(ran, [1])) != _intent(filters):
+        raise PageMismatchError(f"Search page ran a different search: {_intent(_safe_get(ran, [1]))}")
 
 
 def _page_payload(html: str) -> list[Any]:
@@ -42,10 +87,8 @@ def _page_payload(html: str) -> list[Any]:
 
 
 def supports_search_page(legs: list[dict[str, Any]]) -> bool:
-    """The public page supports unselected one-way and symmetric return trips."""
-    if len(legs) not in (1, 2) or any(leg.get("selected_legs") for leg in legs):
-        return False
-    if any(leg.get(key) is not None for leg in legs for key in _WINDOWS):
+    """The public page supports one-way and symmetric return trips."""
+    if len(legs) not in (1, 2):
         return False
     return len(legs) == 1 or (
         legs[0]["origin"] == legs[1]["destination"] and legs[0]["destination"] == legs[1]["origin"]
@@ -53,7 +96,7 @@ def supports_search_page(legs: list[dict[str, Any]]) -> bool:
 
 
 def fetch_search_page(
-    client: Any, legs: list[dict[str, Any]], *, cabin: CabinClass,
+    client: Any, legs: list[dict[str, Any]], *, filters: list[Any], cabin: CabinClass,
     passengers: Passengers, sort: int, exclude_basic_economy: bool,
     transport: TransportConfig,
     exclude_separate_tickets: bool = False,
@@ -62,11 +105,10 @@ def fetch_search_page(
     checked_bags: int = 0,
     max_price: int | None = None,
 ) -> RawSearchResult:
-    """Make one page request, preserving supported search constraints.
+    """Make one page request and accept it only if it ran ``filters``.
 
-Selected itineraries and multi-city need the RPC. Time windows have no known
-TFS encoding here; reject them rather than return flights ignoring the intent.
-"""
+    ``filters`` is the rejected RPC's filter block. Multi-city needs the RPC.
+    """
     deadline = transport_deadline(transport.timeout, _deadline)
     tfs = TFSData(
         flight_data=[],
@@ -87,6 +129,9 @@ TFS encoding here; reject them rather than return flights ignoring the intent.
             max_duration=leg.get("max_duration"), connecting_airports=leg.get("connecting_airports"),
             exclude_connecting_airports=leg.get("exclude_connecting_airports"),
             min_layover_duration=leg.get("min_layover_duration"), max_layover_duration=leg.get("max_layover_duration"),
+            earliest_departure=leg.get("earliest_departure"), latest_departure=leg.get("latest_departure"),
+            earliest_arrival=leg.get("earliest_arrival"), latest_arrival=leg.get("latest_arrival"),
+            selected_legs=leg.get("selected_legs"),
         )
     params = {"tfs": base64.b64encode(info.SerializeToString()).decode(), "hl": "en"}
     if exclude_basic_economy:
@@ -119,7 +164,9 @@ TFS encoding here; reject them rather than return flights ignoring the intent.
     if response.status_code != 200:
         raise SwoopHTTPError(response.status_code)
     with measure_decode(transport):
-        result = decode_result(_page_payload(text))
+        payload = _page_payload(text)
+        _check_page_ran(text, filters)
+        result = decode_result(payload)
     remaining_timeout(deadline)
     result._result_scope = "limited"
     # The page ranks best flights by default. Honor the requested ordering over

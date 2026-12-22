@@ -236,7 +236,7 @@ def _build_filters_from_legs(
     max_price: Optional[int] = None,
 ) -> list[Any]:
     """Build the shopping filters payload from normalized leg definitions."""
-    _validate_pricing(carry_on_bags, checked_bags, max_price)
+    _validate_pricing(carry_on_bags, checked_bags, max_price, passengers)
     # Every shopping, booking and calendar RPC builds its legs here.
     last = _last_bookable_date()
     if any(_date.fromisoformat(leg["date"]) > last for leg in legs):
@@ -318,20 +318,19 @@ def _search_from_legs(
 ) -> Optional[RawSearchResult]:
     """Search Google Flights from normalized leg definitions."""
     deadline = transport_deadline(transport.timeout)
-    encoded_body = _encode_f_req_payload(
-        _build_filters_from_legs(
-            legs,
-            carry_on_bags=carry_on_bags,
-            checked_bags=checked_bags,
-            max_price=max_price,
-            cabin=cabin,
-            passengers=passengers,
-            sort=sort,
-            exclude_basic_economy=exclude_basic_economy,
-            show_all_results=show_all_results,
-            exclude_separate_tickets=exclude_separate_tickets,
-        )
+    request = _build_filters_from_legs(
+        legs,
+        carry_on_bags=carry_on_bags,
+        checked_bags=checked_bags,
+        max_price=max_price,
+        cabin=cabin,
+        passengers=passengers,
+        sort=sort,
+        exclude_basic_economy=exclude_basic_economy,
+        show_all_results=show_all_results,
+        exclude_separate_tickets=exclude_separate_tickets,
     )
+    encoded_body = _encode_f_req_payload(request)
 
     res = _http_post(
         SHOPPING_RPC_URL,
@@ -344,23 +343,28 @@ def _search_from_legs(
         with measure_decode(transport):
             result = _parse_rpc_response(res.text)
     except SwoopUpstreamError as exc:
-        from ._search_page import fetch_search_page, supports_search_page
+        from ._search_page import PageMismatchError, fetch_search_page, supports_search_page
 
         # The public results page can still contain flights when shopping
         # reports INTERNAL or FAILED_PRECONDITION on a valid search.
         if transport.fallback_proxies or exc.grpc_code not in (9, 13) or not supports_search_page(legs):
             raise
         remaining_timeout(deadline)
-        result = fetch_search_page(
-            _get_transport_client(transport), legs,
-            cabin=cabin, passengers=passengers, sort=sort,
-            carry_on_bags=carry_on_bags, checked_bags=checked_bags, max_price=max_price,
-            exclude_basic_economy=exclude_basic_economy, transport=transport,
-            exclude_separate_tickets=exclude_separate_tickets,
-            _deadline=deadline,
-        )
-        if (exc.type_url or exc.grpc_code == 9) and not (result.best or result.other):
+        try:
+            result = fetch_search_page(
+                _get_transport_client(transport), legs, filters=request[1],
+                cabin=cabin, passengers=passengers, sort=sort,
+                carry_on_bags=carry_on_bags, checked_bags=checked_bags, max_price=max_price,
+                exclude_basic_economy=exclude_basic_economy, transport=transport,
+                exclude_separate_tickets=exclude_separate_tickets,
+                _deadline=deadline,
+            )
+        except PageMismatchError as mismatch:
+            logger.warning("%s", mismatch)
+            raise exc from mismatch
+        if not (result.best or result.other):
             raise  # An empty limited page cannot disprove an upstream outage.
+        result._rejection = exc
     remaining_timeout(deadline)
     if isinstance(result, RawSearchResult):
         result._result_scope = result._result_scope or ("all" if show_all_results else "default")
@@ -801,8 +805,8 @@ def search_raw(
             outage, distinct from a genuinely empty result, which returns
             ``None``. See :func:`swoop.search` for the full transport-error set.
 
-    ``carry_on_bags`` (0–1) and ``checked_bags`` (0–2) request bags per
-    passenger. ``max_price`` is a ceiling in display-currency major units.
+    ``carry_on_bags`` and ``checked_bags`` are totals for the whole party, at
+    most one of each per seat. ``max_price`` is a ceiling in display-currency major units.
     Duration and layover limits, where accepted, are in minutes.
     """
     origin = _normalize_raw_airports(origin, "origin")
@@ -945,8 +949,8 @@ def get_booking_results(
             ErrorResponse envelope (HTTP 200, no result payload) — an upstream
             outage, distinct from a genuinely empty (no-options) result.
 
-    ``carry_on_bags`` (0–1) and ``checked_bags`` (0–2) request bags per
-    passenger. ``max_price`` is a ceiling in display-currency major units.
+    ``carry_on_bags`` and ``checked_bags`` are totals for the whole party, at
+    most one of each per seat. ``max_price`` is a ceiling in display-currency major units.
     Duration and layover limits, where accepted, are in minutes.
     """
     if isinstance(itinerary_or_token, Itinerary):
@@ -1043,8 +1047,8 @@ def get_trip_booking_results(
 ) -> list[BookingOption]:
     """Fetch booking options for an exact multi-leg trip selection.
 
-    ``carry_on_bags`` (0–1) and ``checked_bags`` (0–2) request bags per
-    passenger. ``max_price`` is a ceiling in display-currency major units.
+    ``carry_on_bags`` and ``checked_bags`` are totals for the whole party, at
+    most one of each per seat. ``max_price`` is a ceiling in display-currency major units.
     Duration and layover limits, where accepted, are in minutes.
     """
     if not booking_token or not legs:

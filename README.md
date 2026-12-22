@@ -797,7 +797,8 @@ results = swoop.search(
 priced = swoop.price_selector(results.results[0].selector)
 ```
 
-Bag counts are per passenger: 0–1 carry-on and 0–2 checked bags. Google includes
+Bag counts are totals for the whole party, at most one of each kind per seat;
+Google silently drops the rest, so more raises `ValueError`. Google includes
 known bag charges or selects an eligible fare upgrade; coverage depends on the
 carrier's baggage data. `max_price` is in the displayed currency's major units.
 All duration limits are minutes. `connecting_airports` restricts connections but

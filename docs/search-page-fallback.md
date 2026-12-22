@@ -79,8 +79,15 @@ and [PR #32](https://github.com/saraswatayu/swoop/pull/32) describe RPC airport
 lists; PR #32 explicitly rejects alternatives on its protobuf path. The
 Google-produced TFS capture above establishes the independent page encoding.
 
-This is not full transport parity: selected itineraries, multi-city, and
-time-window filters remain explicit errors on a rejected exit. Page searches
+Since 2026-12-22 the page also carries departure/arrival hours (`FlightData`
+fields 8-11) and already selected flights (field 4), ported from upstream swoop
+0.7.1-0.8, so next-leg searches survive a rejection. The page states the request
+it ran (`'ds:1' : {id, request}`); it is accepted only if that equals ours, and
+an empty page re-raises the rejection. All filters above were echoed live
+(JFK-LAX, 2027-02-09).
+
+This is not full transport parity: open-jaw and multi-city searches remain
+explicit errors on a rejected exit. Page searches
 may expose fewer rows or passenger/cabin combinations than browser-driven
 RPCs. Pricing/deals remain on their existing transports; keep working RPC
 exits in a production pool for those operations. Do not represent an initial

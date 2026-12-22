@@ -28,7 +28,7 @@ def _payload():
 
 @pytest.mark.parametrize("field,value", [
     ("carry_on_bags", "1"), ("carry_on_bags", True), ("carry_on_bags", 2),
-    ("checked_bags", {}), ("checked_bags", 3), ("checked_bags", -1),
+    ("checked_bags", {}), ("checked_bags", 2), ("checked_bags", -1),
     ("max_price", []), ("max_price", -1), ("max_price", 100.5),
 ])
 def test_tampered_global_pricing_is_rejected_without_rpc(monkeypatch, field, value):

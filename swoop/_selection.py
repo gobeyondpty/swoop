@@ -565,7 +565,7 @@ def resolve_trip_selector(
             raise ValueError("incomplete selector: every requested leg must be selected")
         if allow_partial and len(selected_legs) == len(request_legs):
             raise ValueError("continuation requires an unselected leg")
-        _validate_pricing(payload.get("carry_on_bags", 0), payload.get("checked_bags", 0), payload.get("max_price"))
+        _validate_pricing(payload.get("carry_on_bags", 0), payload.get("checked_bags", 0), payload.get("max_price"), payload["passengers"])
         validate_cabin(payload["cabin"])
         validate_adults(payload["passengers"].adults)
         party = payload["passengers"]
@@ -651,6 +651,9 @@ def resolve_trip_selector(
         rpc_calls += 1
         candidates = _iter_raw_itineraries(stage_result)
         itinerary = _match_itinerary_by_selected_segments(candidates, selected_legs[index])
+        if itinerary is None and stage_result is not None and stage_result._rejection is not None:
+            # The page lists only some flights: one missing there may still be on sale.
+            raise stage_result._rejection
         if itinerary is None or not airline_exclusions_match(itinerary, request_legs[index]):
             raise ValueError("selector itinerary no longer available")
         resolved.append(itinerary)
@@ -861,7 +864,8 @@ def resolve_selected_trip(
             return [], [], rpc_calls
 
         selection = "auto"
-        selected_itinerary = candidates[0]
+        # An open flight is priced at the total the search shows: the cheapest.
+        selected_itinerary = min(candidates, key=lambda row: row.price if row.price is not None else float("inf"))
         if requested_flight is not None:
             carrier, number = parse_flight_number(requested_flight)
             matched = [
@@ -870,6 +874,8 @@ def resolve_selected_trip(
                 if itinerary_matches_flight(itinerary, carrier, number)
             ]
             if not matched:
+                if stage_result is not None and stage_result._rejection is not None:
+                    raise stage_result._rejection
                 return [], [], rpc_calls
             selected_itinerary = matched[0]
             selection = "explicit"

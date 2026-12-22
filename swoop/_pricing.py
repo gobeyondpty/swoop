@@ -1,6 +1,11 @@
 """Validation shared by RPC, TFS and staged pricing constraints."""
 
-from typing import Optional
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Optional
+
+if TYPE_CHECKING:
+    from .models import Passengers
 
 
 def _nonnegative(value: Optional[int], name: str) -> None:
@@ -9,17 +14,25 @@ def _nonnegative(value: Optional[int], name: str) -> None:
 
 
 def _validate_pricing(
-    carry_on_bags: int, checked_bags: int, max_price: Optional[int]
+    carry_on_bags: int, checked_bags: int, max_price: Optional[int],
+    passengers: Optional[Passengers] = None,
 ) -> None:
+    """Bags are totals for the whole party.
+
+    Google prices at most one bag of each kind per seat and drops the rest
+    without a word (live 2026-12-22), so more would return a price that is
+    too low.
+    """
     if type(carry_on_bags) is not int or type(checked_bags) is not int:
         raise ValueError("bag counts must be integers")
     _nonnegative(carry_on_bags, "carry_on_bags")
     _nonnegative(checked_bags, "checked_bags")
     _nonnegative(max_price, "max_price")
-    if carry_on_bags > 1 or checked_bags > 2:
-        raise ValueError(
-            "Google supports 0–1 carry-on bags and 0–2 checked bags per passenger"
-        )
+    if passengers is not None:
+        seats = passengers.adults + passengers.children + passengers.infants_in_seat
+        for name, bags in (("carry_on_bags", carry_on_bags), ("checked_bags", checked_bags)):
+            if bags > seats:
+                raise ValueError(f"{name} must be at most {seats}, one per seat, got {bags}")
 
 
 def _validate_routing(

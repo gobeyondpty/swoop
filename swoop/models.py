@@ -197,8 +197,8 @@ class SearchResult:
                 parts.append(f"price_range={lo}-?")
             else:
                 parts.append(f"price_range=?-{hi}")
-        if self.price_insights and self.price_insights.typical_price is not None:
-            parts.append(f"typical_price={self.price_insights.typical_price}")
+        if self.price_insights and self.price_insights.current_price is not None:
+            parts.append(f"current_price={self.price_insights.current_price}")
         if not self.is_complete:
             parts.append("incomplete")
         return f"SearchResult({', '.join(parts)})"

@@ -130,7 +130,7 @@ def test_calendar_wrapper_forwards_the_full_pricing_and_time_context(monkeypatch
     transport = swoop.TransportConfig(country="GB", currency="JPY")
     swoop.calendar("JFK", "LAX", "2027-01-10", "2027-01-11", min_stay=7,
         max_stops=1, airlines=["AA"], exclude_basic_economy=True, exclude_separate_tickets=True,
-        carry_on_bags=1, checked_bags=2, max_price=500, max_duration=600,
+        carry_on_bags=1, checked_bags=1, max_price=500, max_duration=600,
         min_layover_duration=45, max_layover_duration=120,
         earliest_departure=9, latest_departure=18, earliest_arrival=12, latest_arrival=24,
         return_earliest_departure=10, return_latest_departure=20,
@@ -138,7 +138,7 @@ def test_calendar_wrapper_forwards_the_full_pricing_and_time_context(monkeypatch
     _, content, used = calls[0]
     filters = decode_f_req(content.decode().removeprefix("f.req="))[1]
     assert used is transport
-    assert filters[7] == [None, 500] and filters[10] == [1, 2]
+    assert filters[7] == [None, 500] and filters[10] == [1, 1]
     assert filters[18] == filters[28] == 1
     outbound, inbound = filters[13]
     assert outbound[2] == [9, 18, 12, 24]

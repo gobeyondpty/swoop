@@ -293,7 +293,7 @@ class TestFrozenDataclassFields:
         assert sr_with.currency == "USD"
 
     def test_raw_search_result_fields(self):
-        expected = {"_raw", "best", "other", "price_range", "price_insights", "_raw_result_count", "_result_scope"}
+        expected = {"_raw", "best", "other", "price_range", "price_insights", "_raw_result_count", "_result_scope", "_rejection"}
         assert self._field_names(RawSearchResult) == expected
 
     def test_booking_option_fields(self):
@@ -359,8 +359,8 @@ class TestFrozenDataclassFields:
 
     def test_price_insights_fields(self):
         expected = {
-            "price_level", "typical_price", "low_price", "price_difference",
-            "lowest_seen", "highest_seen", "destination_city", "history",
+            "price_level", "current_price", "typical_price", "typical_low", "typical_high",
+            "destination_city", "history",
         }
         assert self._field_names(PriceInsights) == expected
 

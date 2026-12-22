@@ -22,11 +22,10 @@ def test_decodes_full_block() -> None:
     insights = _decode_price_insights(_payload())
     assert isinstance(insights, PriceInsights)
     assert insights.price_level == 3
-    assert insights.typical_price == 321
-    assert insights.low_price == 264
-    assert insights.price_difference == -57
-    assert insights.lowest_seen == 225
-    assert insights.highest_seen == 395
+    assert insights.current_price == 321
+    assert insights.typical_price == 264
+    assert insights.typical_low == 225
+    assert insights.typical_high == 395
     assert insights.destination_city == "Los Angeles"
     assert insights.history[0] == PriceInsightPoint(timestamp_ms=1767848400000, price=194)
     assert insights.history[-1] == PriceInsightPoint(timestamp_ms=1773028800000, price=321)
@@ -35,7 +34,7 @@ def test_decodes_full_block() -> None:
 def test_decode_result_attaches_insights_and_range() -> None:
     result = decode_result(_payload())
     assert result.price_insights is not None
-    assert result.price_insights.typical_price == 321
+    assert result.price_insights.current_price == 321
     # The existing [7][0] range is decoded alongside and unaffected.
     assert result.price_range is not None
     assert (result.price_range.low, result.price_range.high) == (225, 395)

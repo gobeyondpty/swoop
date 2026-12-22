@@ -107,7 +107,7 @@ def test_rpc_rejection_and_page_success_both_preserved(rejected_exit):
         retries=0,response_observer=events.append))
     assert result.best or result.other
     assert [event.transport for event in events] == ['rpc','page']
-    assert events[1].body == rejected_exit.html
+    assert events[1].body.endswith(rejected_exit.html)
     assert len(rejected_exit.posts) == len(rejected_exit.gets) == 1
 
 

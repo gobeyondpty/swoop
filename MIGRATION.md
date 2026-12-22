@@ -71,7 +71,7 @@ The CLI adds `--expand-legs`; search JSON and CSV expose `is_resolved`.
 when a quick roundtrip would produce an incomplete selector.
 
 Expanded RPCs can fail even when quick discovery succeeds through the search-page
-fallback. That fallback does not support selected prefixes or open-jaw searches.
+fallback. That fallback does not support open-jaw searches.
 No complete option is synthesized from an independent return search.
 
 
