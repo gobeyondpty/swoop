@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Bag counts are totals for the whole party**, at most one of each kind per
   seat. Google drops the rest without a word, so `checked_bags=2` for one adult
   returned the price with one bag. More now raises `ValueError`.
+- Latest-hour filters end at the hour, as documented: `latest_departure=14` no
+  longer returns 14:xx flights, and 24 (midnight) no longer fails. Google
+  includes the whole hour it is sent and rejects 24.
 - `PriceInsights` fields are named after what Google sends: `current_price`,
   `typical_price`, `typical_low`, `typical_high` (were `typical_price`,
   `low_price`, `lowest_seen`, `highest_seen`). `price_difference` is gone.

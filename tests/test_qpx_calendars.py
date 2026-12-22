@@ -158,7 +158,7 @@ def test_full_filter_parity_on_every_calendar_rpc(calendar_wire, name, method):
     assert f[7] == [None, 500] and f[10] == [1, 1]
     assert f[18] == f[28] == 1
     leg = f[13][0]
-    assert leg[2] == [9, 18, None, None]
+    assert leg[2] == [9, 17, None, None]
     assert leg[3:5] == [2, ["AA"]]
     assert leg[7] == [700] and leg[9] == ["ATL"] and leg[11:13] == [30, 870]
 
@@ -342,7 +342,7 @@ def test_calendar_outbound_window_does_not_restrict_the_return(calendar_wire, na
     getattr(swoop, name)("JFK", "LAX", "2026-12-03", "2026-12-04",
         earliest_departure=9, latest_departure=18, earliest_arrival=12, latest_arrival=24, **stay)
     legs = calendar_wire[-1][1][1][13]
-    assert legs[0][2] == [9, 18, 12, 24]
+    assert legs[0][2] == [9, 17, 12, 23]
     assert legs[1][2] is None
 
 
@@ -353,5 +353,5 @@ def test_calendar_return_has_its_own_departure_window(calendar_wire, name):
         earliest_departure=0, latest_departure=24, earliest_arrival=0, latest_arrival=24,
         return_earliest_departure=10, return_latest_departure=20, **stay)
     legs = calendar_wire[-1][1][1][13]
-    assert legs[0][2] == [0, 24, 0, 24]
-    assert legs[1][2] == [10, 20, None, None]
+    assert legs[0][2] == [0, 23, 0, 23]
+    assert legs[1][2] == [10, 19, None, None]

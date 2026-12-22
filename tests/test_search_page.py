@@ -176,7 +176,7 @@ def test_singleton_airport_lists_preserve_the_page_intent(rejected_exit):
 
 @pytest.mark.parametrize('origin', ['JFK', ['JFK', 'EWR']])
 @pytest.mark.parametrize('leg_changes', [
-    {'earliest_departure': 6}, {'latest_arrival': 23},
+    {'earliest_departure': 6}, {'latest_arrival': 24}, {'latest_departure': 1},
     {'selected_legs': [['JFK', '2026-11-15', 'LAX', None, 'AA', '1']]},
 ])
 def test_hours_and_selected_flights_reach_the_page(rejected_exit, leg_changes, origin):
@@ -186,7 +186,10 @@ def test_hours_and_selected_flights_reach_the_page(rejected_exit, leg_changes, o
     params = parse_qs(urlparse(rejected_exit.gets[0][0]).query)
     sent = PB.Info.FromString(base64.b64decode(params['tfs'][0])).data[0]
     for name in ('earliest_departure', 'latest_departure', 'earliest_arrival', 'latest_arrival'):
-        assert (getattr(sent, name) if sent.HasField(name) else None) == leg_changes.get(name)
+        hour = leg_changes.get(name)
+        if hour is not None and name.startswith('latest'):
+            hour -= 1  # Google includes the whole hour it is sent
+        assert (getattr(sent, name) if sent.HasField(name) else None) == hour
     assert [(f.from_airport, f.date, f.to_airport, f.airline, f.flight_number) for f in sent.selected_flights] == [
         (a, d, b, c, n) for a, d, b, _, c, n in leg_changes.get('selected_legs', [])]
 

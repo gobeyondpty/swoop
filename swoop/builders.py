@@ -100,11 +100,11 @@ def _apply_tfs_leg(
     if earliest_departure is not None:
         data.earliest_departure = earliest_departure
     if latest_departure is not None:
-        data.latest_departure = latest_departure
+        data.latest_departure = latest_departure - 1  # Google includes this whole hour
     if earliest_arrival is not None:
         data.earliest_arrival = earliest_arrival
     if latest_arrival is not None:
-        data.latest_arrival = latest_arrival
+        data.latest_arrival = latest_arrival - 1
     # RPC flight rows: [origin, date, destination, None, carrier, number].
     for flight_origin, flight_date, flight_destination, _, airline, number in selected_legs or []:
         flight = data.selected_flights.add()

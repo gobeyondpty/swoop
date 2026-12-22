@@ -154,7 +154,11 @@ def _build_time_restrictions(
     earliest_arrival: Optional[int],
     latest_arrival: Optional[int],
 ) -> Optional[list[Any]]:
-    """Build the RPC time restrictions payload for a single leg."""
+    """Build the RPC time restrictions payload for a single leg.
+
+    Google includes the whole latest hour (11 returns an 11:45 departure) and
+    rejects 24. Ours is a "before" hour, 1-24, so send the hour ahead of it.
+    """
     if any(v is not None for v in [
         earliest_departure,
         latest_departure,
@@ -163,9 +167,9 @@ def _build_time_restrictions(
     ]):
         return [
             earliest_departure,
-            latest_departure,
+            None if latest_departure is None else latest_departure - 1,
             earliest_arrival,
-            latest_arrival,
+            None if latest_arrival is None else latest_arrival - 1,
         ]
     return None
 

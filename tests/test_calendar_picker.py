@@ -141,8 +141,8 @@ def test_calendar_wrapper_forwards_the_full_pricing_and_time_context(monkeypatch
     assert filters[7] == [None, 500] and filters[10] == [1, 1]
     assert filters[18] == filters[28] == 1
     outbound, inbound = filters[13]
-    assert outbound[2] == [9, 18, 12, 24]
-    assert inbound[2] == [10, 20, None, None]
+    assert outbound[2] == [9, 17, 12, 23]
+    assert inbound[2] == [10, 19, None, None]
     for leg in (outbound, inbound):
         assert leg[3:5] == [2, ["AA"]]
         assert leg[7] == [600] and leg[slot] == ["ATL"] and leg[11:13] == [45, 120]

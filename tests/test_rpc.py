@@ -180,7 +180,7 @@ class TestBuildFReqFilters:
             _normalize_rpc_leg("JFK", "LAX", "2026-03-15", earliest_departure=6, latest_departure=10),
         ])
         segments = filters[1][13]
-        assert segments[0][2] == [6, 10, None, None]
+        assert segments[0][2] == [6, 9, None, None]
 
     def test_return_time_restrictions(self):
         filters = _build_filters_from_legs([
@@ -188,7 +188,7 @@ class TestBuildFReqFilters:
             _normalize_rpc_leg("LAX", "JFK", "2026-03-22", earliest_departure=14, latest_departure=18),
         ])
         segments = filters[1][13]
-        assert segments[1][2] == [14, 18, None, None]
+        assert segments[1][2] == [14, 17, None, None]
 
     def test_adults_count(self):
         from swoop.models import Passengers
