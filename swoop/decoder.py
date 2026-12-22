@@ -484,16 +484,19 @@ def _decode_codeshare(el: list) -> Codeshare:
 
 
 def _decode_amenities(el: list) -> Optional[AmenityFlags]:
-    """Decode amenity flags from segment[12]. Cabin-class specific."""
+    """Decode amenity flags from segment[12]. Cabin-class specific.
+
+    The RPC sends true/false and the public page sends 1/0, hence ``== 1``.
+    """
     amenity_data = _safe_get(el, [12])
     if not isinstance(amenity_data, list) or len(amenity_data) == 0:
         return None
     wifi_raw = _safe_get(amenity_data, [11])
     return AmenityFlags(
-        has_power=_safe_get(amenity_data, [1]) is True,
-        has_live_tv=_safe_get(amenity_data, [8]) is True,
-        has_on_demand_video=_safe_get(amenity_data, [9]) is True,
-        has_stream_media=_safe_get(amenity_data, [10]) is True,
+        has_power=_safe_get(amenity_data, [1]) == 1,
+        has_live_tv=_safe_get(amenity_data, [8]) == 1,
+        has_on_demand_video=_safe_get(amenity_data, [9]) == 1,
+        has_stream_media=_safe_get(amenity_data, [10]) == 1,
         wifi=wifi_raw if isinstance(wifi_raw, int) else None,
     )
 
@@ -518,7 +521,7 @@ def _decode_segment(el: list) -> Optional[Segment]:
 
         # Overnight flag at index 19
         overnight_raw = _safe_get(el, [19], False)
-        overnight = overnight_raw is True
+        overnight = overnight_raw == 1
 
         # Premium IFE indicator at index 9 (1 = has premium IFE)
         premium_ife_raw = _safe_get(el, [9])
@@ -671,7 +674,7 @@ def _decode_itinerary(el: list) -> Optional[Itinerary]:
 
         # Budget carrier flag at root[3] (sibling of itin_data, NOT inside it)
         budget_raw = _safe_get(root, [3])
-        is_budget_carrier = budget_raw is True
+        is_budget_carrier = budget_raw == 1
 
         # Quality signals at root[4]
         quality_signals = None

@@ -180,6 +180,15 @@ class TestDecodeEdgeCases:
         assert segment is not None
         assert segment.airline == ""
 
+    @pytest.mark.parametrize("yes,no", [(True, False), (1, 0)])
+    def test_amenities_from_the_rpc_and_the_public_page(self, yes, no):
+        """The page writes booleans as 1/0 (UX56 PTY-MAD, 2026-12)."""
+        el = [None] * 13
+        el[12] = [None, yes, None, None, None, None, None, None, no, yes, yes, 3]
+        flags = _decode_amenities(el)
+        assert (flags.has_power, flags.has_live_tv, flags.has_on_demand_video, flags.has_stream_media, flags.wifi) == (
+            True, False, True, True, 3)
+
     def test_amenities_empty_array(self):
         el = [None] * 33
         el[12] = []

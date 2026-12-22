@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Latest-hour filters end at the hour, as documented: `latest_departure=14` no
   longer returns 14:xx flights, and 24 (midnight) no longer fails. Google
   includes the whole hour it is sent and rejects 24.
+- Power, entertainment, streaming, overnight and budget-carrier flags survive the
+  public page, which writes them as 1/0. They were read as absent.
 - `PriceInsights` fields are named after what Google sends: `current_price`,
   `typical_price`, `typical_low`, `typical_high` (were `typical_price`,
   `low_price`, `lowest_seen`, `highest_seen`). `price_difference` is gone.
