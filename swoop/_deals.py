@@ -14,7 +14,7 @@ from ._currency import _COUNTRY_CURRENCY, _currency_header
 from ._regions import region_for_iata
 from .builders import CABIN_CLASS_MAP, CabinClass
 from .decoder import _safe_get, raise_if_error_envelope
-from .exceptions import SwoopParseError
+from .exceptions import SwoopPageBlockedError
 from .models import Deal, DealsResult, Passengers, TransportConfig
 from .response_observer import read_response_body
 from ._session import client_for_session, get_page, routed_session
@@ -182,7 +182,7 @@ def _parse_streaming_response(text: str) -> list[Any]:
     # watcher's snapshot baseline.
     _head = text[:200].lower()
     if _head.startswith("<!doctype") or _head.startswith("<html") or "consent.google.com" in _head:
-        raise SwoopParseError(
+        raise SwoopPageBlockedError(
             "Google returned an HTML response (anti-bot challenge, "
             "consent wall, or geo-block) instead of JSON deals data."
         )

@@ -12,7 +12,7 @@ from urllib.parse import urljoin, urlsplit
 
 from ._transport_budget import request_timeout, transport_deadline
 from .diagnostics import measure_http
-from .exceptions import SwoopError, SwoopHTTPError, SwoopRateLimitError, SwoopTransportError
+from .exceptions import SwoopError, SwoopHTTPError, SwoopPageBlockedError, SwoopRateLimitError, SwoopTransportError
 from .models import TransportConfig
 from .response_observer import ResponseOperation, read_response_body
 
@@ -101,6 +101,7 @@ class BudgetedResponse:
         self._release = release
         self._response, self._transport = response, transport
         self.status_code = response.status_code
+        self.url = getattr(response, "url", None)
         self.headers = getattr(response, "headers", {})
         self._text: str | None = None
 
@@ -191,6 +192,17 @@ def client_for_session(transport: TransportConfig, legacy_factory: Callable[...,
     return legacy_factory(transport.proxy, transport.impersonate)
 
 
+def check_flight_page(response: Any, requested_url: str) -> None:
+    """Do not continue a flight session on a consent or verification redirect."""
+    if response.status_code == 429:
+        raise SwoopRateLimitError()
+    if response.status_code != 200:
+        raise SwoopHTTPError(response.status_code)
+    landed = getattr(response, "url", None)
+    if isinstance(landed, str) and urlsplit(landed)[:3] != urlsplit(requested_url)[:3]:
+        raise SwoopPageBlockedError("Unexpected flight page redirect (verification or consent)")
+
+
 def get_page(client: Any, url: str, *, transport: TransportConfig,
              operation: ResponseOperation, headers: dict[str, str]) -> str:
     """Bounded same-origin Travel redirects and a shared send/read deadline."""
@@ -201,8 +213,11 @@ def get_page(client: Any, url: str, *, transport: TransportConfig,
         # Explore/Hotels require a body and expose the original read exception.
         response = client.get(url, headers=headers, timeout=request_timeout(transport))
         required = operation != "deals"
-        return read_response_body(response, transport, operation=operation, phase="page", method="GET",
+        text = read_response_body(response, transport, operation=operation, phase="page", method="GET",
                                   required=required) if required or transport.response_observer else ""
+        if operation in ("deals", "explore"):
+            check_flight_page(response, url)
+        return text
     for redirect in range(3):
         timeout = request_timeout(transport)
         response = None
@@ -215,6 +230,8 @@ def get_page(client: Any, url: str, *, transport: TransportConfig,
                                           retry_index=redirect, required=status == 200) if status == 200 or transport.response_observer else ""
                 if status == 200:
                     measurement.body(text)
+                    if operation in ("deals", "explore"):
+                        check_flight_page(response, url)
                     request_timeout(transport)
                     return text
             if 300 <= status < 400 and redirect < 2:

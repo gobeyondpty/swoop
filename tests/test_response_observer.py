@@ -169,3 +169,27 @@ def test_required_rejected_bootstrap_read_failure_never_dispatches_rpc(monkeypat
     assert len(events) == int(observe)
     if observe:
         assert events[0].body is None and events[0].body_unavailable
+
+
+@pytest.mark.parametrize("name", ["deals", "explore"])
+def test_flight_session_stops_before_rpc_on_redirect(monkeypatch, name):
+    from swoop import _deals, _explore
+
+    response = SimpleNamespace(status_code=200, url="https://www.google.com/sgsync?private=secret", text="")
+    client = Client(response)
+    _explore._browser_params_cache.clear()
+    monkeypatch.setattr(_deals if name == "deals" else _explore, "_get_client", lambda *_: client)
+    with pytest.raises(SwoopParseError, match="redirect") as failure:
+        getattr(swoop, name)("MIA")
+    assert "secret" not in str(failure.value)
+    assert client.gets == 1 and client.posts == 0
+
+
+@pytest.mark.parametrize("endpoint,operation", [
+    ("GetFlightDealsStreaming", "deals"), ("GetExploreDestinations", "explore"),
+])
+def test_non_routed_discovery_rpc_is_attributed(endpoint, operation):
+    events = []
+    rpc._post_with_retry(Client(Response(200, "[]")), "https://example.test/" + endpoint + "?gl=US",
+                         b"", {}, transport=swoop.TransportConfig(response_observer=events.append))
+    assert events[0].operation == operation

@@ -90,6 +90,10 @@ class SwoopParseError(SwoopError):
     """Raised when the response from Google Flights cannot be parsed."""
 
 
+class SwoopPageBlockedError(SwoopParseError):
+    """A verification or consent page interrupted a flight request."""
+
+
 class SwoopBookingHorizonError(SwoopError, ValueError):
     """Raised, before any request, for a date past Google's booking horizon.
 

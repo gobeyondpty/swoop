@@ -31,7 +31,7 @@ from .builders import CABIN_CLASS_MAP, CabinClass
 from ._currency import _currency_header
 from ._regions import Region
 from .decoder import _decode_price_info, _safe_get, raise_if_error_envelope
-from .exceptions import SwoopHTTPError, SwoopParseError, SwoopRateLimitError
+from .exceptions import SwoopHTTPError, SwoopPageBlockedError, SwoopParseError, SwoopRateLimitError
 from .models import ExploreDestination, ExploreResult, Passengers, TransportConfig
 from ._session import client_for_session, get_page, routed_session, session_lock
 from .rpc import _apply_country, _encode_f_req_payload, _get_client, _post_with_retry
@@ -50,7 +50,7 @@ EXPLORE_RPC_URL = (
 )
 
 
-class _ExploreBlockedError(SwoopParseError):
+class _ExploreBlockedError(SwoopPageBlockedError):
     """The page/RPC returned an HTML or consent interstitial (anti-bot block).
 
     A subclass of :class:`SwoopParseError` (so callers catching that still
@@ -450,7 +450,7 @@ def fetch_explore(
     # is not a stale-session symptom, so both propagate without a wasted retry.
     try:
         return _attempt(force_refresh=transport._route_state is not None and transport._route_state.index > 0)
-    except (SwoopRateLimitError, _ExploreBlockedError):
+    except (SwoopRateLimitError, SwoopPageBlockedError):
         raise
     except (SwoopParseError, SwoopHTTPError):
         with _browser_params_lock:

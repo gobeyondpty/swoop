@@ -13,7 +13,8 @@ from urllib.parse import urlencode
 
 from .builders import CABIN_CLASS_MAP, CabinClass, TFSData, _PBPassengers, _apply_tfs_leg
 from .decoder import RawSearchResult, _safe_get, decode_result
-from .exceptions import SwoopError, SwoopHTTPError, SwoopParseError, SwoopRateLimitError, SwoopTransportError, SwoopUpstreamError
+from .exceptions import SwoopError, SwoopParseError, SwoopTransportError, SwoopUpstreamError
+from ._session import check_flight_page
 from ._transport_budget import remaining_timeout, transport_deadline
 from .models import Passengers, TransportConfig
 from .response_observer import read_response_body
@@ -141,11 +142,12 @@ def fetch_search_page(
         params["curr"] = transport.currency
     if transport.country:
         params["gl"] = transport.country.upper()
+    url = "https://www.google.com/travel/flights/search?" + urlencode(params)
     timeout = remaining_timeout(deadline)
     try:
         with measure_http(transport, "shopping", "page", "GET") as measurement:
             response = client.get(
-                "https://www.google.com/travel/flights/search?" + urlencode(params),
+                url,
                 headers={"accept": "text/html", "accept-language": "en-US,en;q=0.9"},
                 timeout=timeout,
             )
@@ -159,10 +161,7 @@ def fetch_search_page(
         raise
     except Exception as exc:
         raise SwoopTransportError("Google Flights page transport failed while sending or reading a response") from exc
-    if response.status_code == 429:
-        raise SwoopRateLimitError()
-    if response.status_code != 200:
-        raise SwoopHTTPError(response.status_code)
+    check_flight_page(response, url)
     with measure_decode(transport):
         payload = _page_payload(text)
         _check_page_ran(text, filters)

@@ -245,14 +245,8 @@ def measure_retry_wait(transport: Any, wait: Callable[[], None]) -> None:
 
 
 def rpc_operation(url: str) -> Literal["shopping", "booking", "calendar", "deals", "explore", "hotels", "other"]:
-    endpoint = url.split("?")[0].rsplit("/", 1)[-1]
-    if endpoint == "GetShoppingResults":
-        return "shopping"
-    if endpoint == "GetBookingResults":
-        return "booking"
-    if endpoint in ("GetCalendarPicker", "GetCalendarGrid", "GetCalendarGraph"):
-        return "calendar"
-    return "other"
+    from .response_observer import response_operation
+    return response_operation(url)
 
 
 def _bounds(arguments: dict[str, Any]) -> tuple[tuple[QueryBounds, ...], bool]:
