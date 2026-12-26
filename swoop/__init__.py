@@ -77,7 +77,7 @@ from .models import (
     TripLeg,
     TripOption,
 )
-from ._calendar import CalendarPrice, calendar_prices, get_calendar, get_price_graph
+from ._calendar import CalendarPrice, calendar_page_price, calendar_prices, get_calendar, get_price_graph
 from .rpc import (
     SORT_ARRIVAL_TIME,
     SORT_CHEAPEST,
@@ -1755,6 +1755,7 @@ __all__ = [
     "DiagnosticsRecorder", "HTTPAttempt", "QueryBounds", "QueryDiagnostics", "TransportDiagnostics",
     # Functions
     "calendar_prices",
+    "calendar_page_price",
     "get_calendar",
     "get_price_graph",
     "CalendarPrice",

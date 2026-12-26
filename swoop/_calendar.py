@@ -504,3 +504,78 @@ def get_price_graph(
         CalendarPrice(d.departure_date, d.return_date, d.price, d.currency)
         for d in prices
     ]
+
+
+def calendar_page_price(
+    origin: str,
+    destination: str,
+    departure: str,
+    returning: Optional[str] = None,
+    *,
+    cabin: CabinClass = "economy",
+    adults: int = 1,
+    max_stops: Optional[int] = None,
+    airlines: Optional[list[str]] = None,
+    exclude_basic_economy: bool = True,
+    transport: TransportConfig = TransportConfig(),
+) -> Optional[CalendarPrice]:
+    """Read one exact date pair from one limited shopping page.
+
+    The minimum displayed party total is an estimate, including the return
+    when requested. None means no verified estimate. Never infer availability
+    for other days or issue extra requests, even on a verification redirect.
+    The caller owns pacing and admission on a single route.
+    """
+    from ._search_page import fetch_search_page
+    from ._validate import validate_adults, validate_cabin, validate_iata_code
+    from .builders import CABIN_CLASS_MAP
+    from .rpc import SORT_CHEAPEST, _get_transport_client
+
+    validate_iata_code(origin, "origin")
+    validate_iata_code(destination, "destination")
+    validate_cabin(cabin)
+    validate_adults(adults)
+    _window(departure, returning if returning is not None else departure, "page dates")
+    if transport.fallback_proxies or transport.address_family != "auto":
+        raise ValueError("Calendar page reads require one HTTP route")
+    if max_stops is not None and max_stops not in (0, 1, 2, 3):
+        raise ValueError("Invalid stop limit")
+    legs = [_normalize_rpc_leg(origin, destination, departure, airlines=airlines, max_stops=max_stops)]
+    if returning is not None:
+        legs.append(_normalize_rpc_leg(destination, origin, returning, airlines=airlines, max_stops=max_stops))
+    passengers = Passengers(adults=adults)
+    filters = _build_filters_from_legs(
+        legs, cabin=cabin, passengers=passengers, sort=SORT_CHEAPEST,
+        exclude_basic_economy=exclude_basic_economy, exclude_separate_tickets=True,
+    )[1]
+    result = fetch_search_page(
+        _get_transport_client(transport), legs, filters=filters, cabin=cabin,
+        passengers=passengers, sort=SORT_CHEAPEST, exclude_separate_tickets=True,
+        exclude_basic_economy=exclude_basic_economy, transport=transport,
+    )
+    day = date.fromisoformat(departure)
+    amounts: list[int] = []
+    currencies: set[str] = set()
+    for row in result.best + result.other:
+        segments = row.segments
+        if not segments or row.price is None or row.price <= 0 or not row.currency:
+            continue
+        if transport.currency and row.currency != transport.currency:
+            continue
+        if (segments[0].departure_date != (day.year, day.month, day.day)
+                or segments[0].departure_airport_code != origin
+                or segments[-1].arrival_airport_code != destination
+                or any(a.arrival_airport_code != b.departure_airport_code
+                       for a, b in zip(segments, segments[1:]))
+                or any(s.cabin_class != CABIN_CLASS_MAP[cabin] for s in segments)
+                or (max_stops is not None and len(segments) > max_stops + 1)):
+            continue
+        if airlines and any(s.airline not in airlines and not any(
+            code.airline_code in airlines for code in s.codeshares
+        ) for s in segments):
+            continue
+        amounts.append(row.price)
+        currencies.add(row.currency)
+    if len(currencies) != 1:
+        return None
+    return CalendarPrice(departure, returning, min(amounts), currencies.pop())

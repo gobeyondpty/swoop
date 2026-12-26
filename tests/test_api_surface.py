@@ -79,6 +79,7 @@ class TestFrozenExports:
         "price_explore",
         "price_explore_all",
         "calendar_prices",
+        "calendar_page_price",
         "calendar",
         "hotels",
         "hotel_prices",
