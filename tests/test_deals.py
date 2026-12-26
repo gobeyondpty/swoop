@@ -1036,3 +1036,14 @@ class TestDealsCLI:
         # The formula prefix is neutered with a leading single quote
         assert "'=cmd|/c calc.exe" in result.output
         assert "'+SUM(A1:A2)" in result.output
+
+
+@pytest.mark.parametrize("chunked", [False, True])
+def test_deal_frames_cannot_hide_a_later_refusal(chunked):
+    data = ["wrb.fr", None, json.dumps([None] * 3 + [[None] * 9 + [["x" * 500]]])]
+    error = ["wrb.fr", None, None, None, None, [13]]
+    body = (json.dumps([data]) + "\n36\n" + json.dumps([["di", 1], error])
+            if chunked else json.dumps([data, error]))
+    with pytest.raises(SwoopUpstreamError) as caught:
+        _parse_streaming_response(body)
+    assert caught.value.grpc_code == 13

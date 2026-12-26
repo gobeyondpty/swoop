@@ -145,8 +145,10 @@ def _build_deals_payload(
 def _extract_deals_from_entries(entries: list[Any]) -> list[Any]:
     """Scan a list of wrb.fr entries for the one containing deals."""
     for entry in entries:
+        if _safe_get(entry, [0]) != "wrb.fr":
+            continue
         inner_str = _safe_get(entry, [2])
-        if not isinstance(inner_str, str) or len(inner_str) < 500:
+        if not isinstance(inner_str, str):
             continue
         try:
             data = json.loads(inner_str)
@@ -185,60 +187,28 @@ def _parse_streaming_response(text: str) -> list[Any]:
             "consent wall, or geo-block) instead of JSON deals data."
         )
 
-    # Try format 1: single JSON array with multiple entries
-    try:
-        outer = json.loads(text)
-        if isinstance(outer, list) and len(outer) > 1:
-            items = _extract_deals_from_entries(outer)
-            if items:
-                return items
-            # No deals: distinguish a genuine empty result from a rejected
-            # request before falling through. Each entry is a wrb.fr frame.
-            raise_if_error_envelope(outer, endpoint="GetFlightDealsStreaming")
-            return []
-    except json.JSONDecodeError:
-        pass
-
-    # Format 2: length-prefixed lines
-    deals: list[Any] = []
+    # A stream may send metadata or a provisional list before refusing
+    # the request. Inspect every frame, including siblings in a chunk.
     frames: list[Any] = []
-    for line in text.split("\n"):
-        line = line.strip()
-        # Collect every frame line for the error-envelope scan regardless of
-        # length — a compact ErrorResponse line can be well under the deal-line
-        # size, and gating on length here used to skip it silently. The 500-char
-        # inner-payload check below still selects deal-bearing lines.
-        if not line.startswith("[["):
-            continue
-        try:
-            chunk = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        # Each chunk is [["wrb.fr", null, "<inner JSON>", ...]]
-        frame = _safe_get(chunk, [0])
-        if not isinstance(frame, list):
-            continue
-        frames.append(frame)
-        inner_str = frame[2] if len(frame) > 2 else None
-        if not isinstance(inner_str, str) or len(inner_str) < 500:
-            continue
-        try:
-            data = json.loads(inner_str)
-        except json.JSONDecodeError:
-            continue
-        items = _safe_get(data, [3, 9])
-        if isinstance(items, list) and len(items) > 0:
-            deals = items
-            break
+    try:
+        flat = json.loads(text)
+    except json.JSONDecodeError:
+        flat = None
+    if isinstance(flat, list):
+        frames = flat
+    else:
+        for raw in text.splitlines():
+            line = raw.strip()
+            if not line.startswith("["):
+                continue
+            try:
+                frames.extend(json.loads(line))
+            except json.JSONDecodeError:
+                continue
 
-    if not deals:
-        raise_if_error_envelope(frames, endpoint="GetFlightDealsStreaming")
-    return deals
+    raise_if_error_envelope(frames, endpoint="GetFlightDealsStreaming")
+    return _extract_deals_from_entries(frames)
 
-
-# ---------------------------------------------------------------------------
-# Deal item parser
-# ---------------------------------------------------------------------------
 
 def _format_date(raw: Any) -> Optional[str]:
     """Convert [year, month, day] to YYYY-MM-DD string."""

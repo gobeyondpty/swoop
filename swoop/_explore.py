@@ -146,6 +146,9 @@ def _extract_inner(text: str) -> list[Any]:
                     # common case) never builds this list.
                     frames.append(entry)
 
+    # A metadata frame can precede a terminal refusal. Never turn it
+    # into a successful empty result or publish a partial fare stream.
+    raise_if_error_envelope(frames, endpoint="GetExploreDestinations")
     if candidates:
         # Destination and fare frames may arrive in either order. Keep origin
         # metadata even when it comes in its own frame.
@@ -160,12 +163,6 @@ def _extract_inner(text: str) -> list[Any]:
             if origin is None:
                 origin = _safe_get(chunk, [6, 0])
         return [None, None, None, [destinations], [prices], None, [origin]]
-    # No usable payload. If Google rejected the request with a structured
-    # ErrorResponse envelope, surface that as SwoopUpstreamError (consistent
-    # with the shopping path) rather than a generic "missing payload" parse
-    # error — it also bypasses the stale-session retry, which can't heal an
-    # upstream outage.
-    raise_if_error_envelope(frames, endpoint="GetExploreDestinations")
     raise SwoopParseError("Explore response missing inner payload")
 
 

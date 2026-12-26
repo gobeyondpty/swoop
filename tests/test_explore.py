@@ -833,3 +833,15 @@ def test_dated_roundtrip_rejects_ambiguous_or_unsupported_lengths(length):
     import swoop
     with pytest.raises(ValueError, match="fixed trip_length"):
         swoop.explore("JFK", departure_date="2027-02-10", trip_length=length)
+
+
+@pytest.mark.parametrize("code", [9, 13])
+def test_explore_metadata_cannot_hide_a_later_refusal(code):
+    from swoop._explore import _extract_inner
+    from swoop.exceptions import SwoopUpstreamError
+
+    metadata = ["wrb.fr", None, json.dumps([None, None, None, [[]]])]
+    error = ["wrb.fr", None, None, None, None, [code]]
+    with pytest.raises(SwoopUpstreamError) as caught:
+        _extract_inner(json.dumps([metadata]) + "\n36\n" + json.dumps([error]))
+    assert caught.value.grpc_code == code
