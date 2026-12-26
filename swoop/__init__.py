@@ -989,6 +989,7 @@ def explore(
     one_way: bool = False,
     departure_date: Optional[str] = None,
     max_stops: Optional[int] = None,
+    exclude_separate_tickets: bool = False,
     passengers: Passengers = Passengers(),
     # Client-side discovery filters (applied to the full set the RPC returns)
     destinations: Optional[list[str]] = None,
@@ -1020,6 +1021,7 @@ def explore(
         departure_date: Date to use for a dated Explore search (YYYY-MM-DD).
             For round trips, specify a fixed trip_length such as (7, 7).
         max_stops: Maximum stops. ``None`` = any, ``0`` = nonstop.
+        exclude_separate_tickets: Request the single-ticket filter for discovery estimates.
         passengers: Passenger counts (default ``Passengers()``).
         destinations: Whitelist of destination IATA codes; only these are kept.
         exclude_destinations: Blacklist of destination IATA codes.
@@ -1059,6 +1061,7 @@ def explore(
         cabin=cabin,
         one_way=one_way, departure_date=departure_date, nights=nights, region=region,
         max_stops=max_stops,
+        exclude_separate_tickets=exclude_separate_tickets,
         passengers=passengers,
         transport=transport,
     )

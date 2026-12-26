@@ -845,3 +845,19 @@ def test_explore_metadata_cannot_hide_a_later_refusal(code):
     with pytest.raises(SwoopUpstreamError) as caught:
         _extract_inner(json.dumps([metadata]) + "\n36\n" + json.dumps([error]))
     assert caught.value.grpc_code == code
+
+
+@pytest.mark.parametrize("dated", [True, False])
+def test_explore_requests_single_ticket_filter_without_changing_legacy_default(dated):
+    from swoop._explore import _build_explore_payload
+
+    kwargs = dict(departure_date="2027-02-10", nights=7) if dated else {}
+    original = _build_explore_payload("MIA", **kwargs)
+    restricted = _build_explore_payload("MIA", exclude_separate_tickets=True, **kwargs)
+    if dated:
+        assert original[3][18] is None
+        original[3][18] = 1
+    else:
+        assert len(original[3]) == 18
+        original[3].append(1)
+    assert restricted == original

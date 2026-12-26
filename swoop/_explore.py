@@ -70,6 +70,7 @@ def _build_explore_payload(
     departure_date: Optional[str] = None,
     nights: Optional[int] = None,
     region: Optional[Region] = None,
+    exclude_separate_tickets: bool = False,
 ) -> list[Any]:
     """Build the ``GetExploreDestinations`` ``f.req`` payload."""
     cabin_code = CABIN_CLASS_MAP.get(cabin, 1)
@@ -96,13 +97,17 @@ def _build_explore_payload(
         segments,
         None, None, None, 0,
     ]
+    # Slot 18 is the shared shopping filter for separate/self-transfer tickets.
+    # Preserve the original shorter undated request when no policy was set.
+    if exclude_separate_tickets and departure_date is None:
+        filters.append(1)
     if departure_date is not None:
         # Dated Explore uses one outbound slice even for a round trip. A
         # fixed night count requests a round-trip fare for that length.
         window = [4, 23, nights, nights] if nights is not None else None
         area = _DATED_REGION_IDS.get(region, _ANYWHERE) if region is not None else _ANYWHERE
         filters[13] = [[ob, [[[area, 6]]], window, stops_val, None, None, departure_date, None]]
-        filters[17:] = [1, None, None, None, None, None, None, 1, 1]
+        filters[17:] = [1, 1 if exclude_separate_tickets else None, None, None, None, None, None, 1, 1]
         return [[], None, None, filters, None, 1, None, 0, None, 0, [447, 712], 3]
     return [[], None, None, filters, None, 1, None, 0, None, 1, [1004, 833], 2]
 
@@ -393,6 +398,7 @@ def fetch_explore(
     departure_date: Optional[str] = None,
     nights: Optional[int] = None,
     region: Optional[Region] = None,
+    exclude_separate_tickets: bool = False,
 ) -> ExploreResult:
     """Fetch Explore destination suggestions from Google Flights."""
     client = client_for_session(transport, _get_client)
@@ -407,6 +413,7 @@ def fetch_explore(
         _build_explore_payload(
             origin, cabin=cabin, one_way=one_way, max_stops=max_stops, passengers=passengers,
             departure_date=departure_date, nights=nights, region=region,
+            exclude_separate_tickets=exclude_separate_tickets,
         )
     )
     headers = {

@@ -601,7 +601,7 @@ class TestSearchSignature:
         sig = inspect.signature(swoop.explore)
         param_names = list(sig.parameters.keys())
         expected = [
-            "origin", "cabin", "one_way", "departure_date", "max_stops", "passengers",
+            "origin", "cabin", "one_way", "departure_date", "max_stops", "exclude_separate_tickets", "passengers",
             "destinations", "exclude_destinations", "region", "trip_length",
             "transport",
         ]
