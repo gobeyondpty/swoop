@@ -154,6 +154,17 @@ def _window(start: str, end: str, name: str) -> list[str]:
     return [start, end]
 
 
+def _calendar_airports(endpoint: str | list[str], name: str) -> list[str]:
+    from ._validate import validate_iata_code
+
+    codes = endpoint if isinstance(endpoint, list) else [endpoint]
+    if not 1 <= len(codes) <= 8 or any(not isinstance(code, str) for code in codes) or len(set(codes)) != len(codes):
+        raise ValueError(f"{name} requires 1-8 distinct airport codes")
+    for code in codes:
+        validate_iata_code(code, name)
+    return codes
+
+
 def _fetch_calendar(
     method: str,
     origin: str | list[str],
@@ -188,14 +199,10 @@ def _fetch_calendar(
     return_latest_departure: Optional[int] = None,
     transport: TransportConfig = TransportConfig(),
 ) -> list[CalendarDay]:
-    from ._validate import validate_cabin, validate_iata_code, validate_adults, validate_time_range
+    from ._validate import validate_cabin, validate_adults, validate_time_range
 
-    for name, endpoint in (("origin", origin), ("destination", destination)):
-        codes = endpoint if isinstance(endpoint, list) else [endpoint]
-        if not 1 <= len(codes) <= 8 or any(not isinstance(code, str) for code in codes) or len(set(codes)) != len(codes):
-            raise ValueError(f"{name} requires 1-8 distinct airport codes")
-        for code in codes:
-            validate_iata_code(code, name)
+    _calendar_airports(origin, "origin")
+    _calendar_airports(destination, "destination")
     validate_cabin(cabin)
     validate_adults(passengers.adults)
     for earliest_name, earliest, latest_name, latest in (
@@ -507,8 +514,8 @@ def get_price_graph(
 
 
 def calendar_page_price(
-    origin: str,
-    destination: str,
+    origin: str | list[str],
+    destination: str | list[str],
     departure: str,
     returning: Optional[str] = None,
     *,
@@ -527,12 +534,12 @@ def calendar_page_price(
     The caller owns pacing and admission on a single route.
     """
     from ._search_page import fetch_search_page
-    from ._validate import validate_adults, validate_cabin, validate_iata_code
+    from ._validate import validate_adults, validate_cabin
     from .builders import CABIN_CLASS_MAP
     from .rpc import SORT_CHEAPEST, _get_transport_client
 
-    validate_iata_code(origin, "origin")
-    validate_iata_code(destination, "destination")
+    origins = _calendar_airports(origin, "origin")
+    destinations = _calendar_airports(destination, "destination")
     validate_cabin(cabin)
     validate_adults(adults)
     _window(departure, returning if returning is not None else departure, "page dates")
@@ -563,8 +570,8 @@ def calendar_page_price(
         if transport.currency and row.currency != transport.currency:
             continue
         if (segments[0].departure_date != (day.year, day.month, day.day)
-                or segments[0].departure_airport_code != origin
-                or segments[-1].arrival_airport_code != destination
+                or segments[0].departure_airport_code not in origins
+                or segments[-1].arrival_airport_code not in destinations
                 or any(a.arrival_airport_code != b.departure_airport_code
                        for a, b in zip(segments, segments[1:]))
                 or any(s.cabin_class != CABIN_CLASS_MAP[cabin] for s in segments)

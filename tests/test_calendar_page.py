@@ -61,3 +61,19 @@ def test_invalid_pair_and_challenge_stop(page):
     with pytest.raises(SwoopPageBlockedError):
         swoop.calendar_page_price("MIA", "PTY", DAY)
     page.assert_called_once()
+
+
+def test_metro_cell_requires_full_airport_sets_and_checks_membership(page):
+    page.return_value = RawSearchResult(best=[
+        flight(55, departure_airport_code="PBI"), flight(61, arrival_airport_code="SJO"),
+        flight(170, departure_airport_code="FLL"), flight(198, arrival_airport_code="BLB"),
+    ])
+    result = swoop.calendar_page_price(["MIA", "FLL"], ["PTY", "BLB"], DAY, HOME)
+    assert result == swoop.CalendarPrice(DAY, HOME, 170, "USD")
+    page.assert_called_once()
+    outbound, inbound = page.call_args.kwargs["filters"][13]
+    assert outbound[0] == inbound[1] == [[["MIA", 0], ["FLL", 0]]]
+    assert outbound[1] == inbound[0] == [[["PTY", 0], ["BLB", 0]]]
+    with pytest.raises(ValueError):
+        swoop.calendar_page_price(["MIA", "MIA"], "PTY", DAY)
+    page.assert_called_once()
