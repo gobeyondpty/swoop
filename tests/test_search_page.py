@@ -319,3 +319,58 @@ def test_regression_2149_rpc_page_fallback_retains_airline_exclusion(rejected_ex
     info = PB.Info.FromString(base64.b64decode(params['tfs'][0]))
     assert list(info.data[0].exclude_airlines) == ['AA']
     assert not info.data[0].airlines
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_replay_finds_selected_connection_without_restricting_return(rejected_exit, monkeypatch, missing):
+    from swoop import _selection
+    from swoop.decoder import decode_result
+    from tests.factories import make_flight_segment, make_itinerary_element
+
+    def row(date, *flights):
+        segments = [make_flight_segment(airline_code=code, flight_number=number,
+            dep_airport=a, arr_airport=b, dep_date=date, arr_date=date)
+            for a, b, code, number in flights]
+        item = make_itinerary_element(segments, airline_code=flights[0][2])
+        item[0][3:5] = [flights[0][0], list(date)]
+        item[0][6:8] = [flights[-1][1], list(date)]
+        return [None, None, None, [[item]]]
+
+    outbound = row((2027, 2, 10), ("PTY", "SAL", "AV", "316"), ("SAL", "MIA", "AV", "310"))
+    inbound = row((2027, 2, 17), ("MIA", "PTY", "CM", "334"))
+    legs = [rpc._normalize_rpc_leg("PTY", "MIA", "2027-02-10"),
+            rpc._normalize_rpc_leg("MIA", "PTY", "2027-02-17")]
+    selector = _selection.encode_trip_selector(request_legs=legs,
+        itineraries=decode_result(outbound).other, cabin="economy",
+        include_basic_economy=False, exclude_separate_tickets=True)
+    if missing:
+        outbound[3][0][0][0][2][1][22][1] = "999"
+    get = rejected_exit.get
+
+    def page(url, **kwargs):
+        tfs = PB.Info.FromString(base64.b64decode(parse_qs(urlparse(url).query)["tfs"][0]))
+        replay = not tfs.data[0].selected_flights
+        assert tfs.exclude_separate_tickets and tfs.exclude_basic_economy
+        assert [list(leg.airlines) for leg in tfs.data] == ([["AV"], ["AV"]] if replay else [[], []])
+        request = decode_f_req(rejected_exit.posts[-1][1]["content"].decode().removeprefix("f.req="))
+        assert all(not leg[4] for leg in request[1][13])
+        if replay:
+            for leg in request[1][13]:
+                leg[4] = ["AV"]
+        rejected_exit.ran = request
+        rejected_exit.html = "AF_initDataCallback({key:'ds:1',data:" + json.dumps(outbound if replay else inbound) + "});"
+        return get(url, **kwargs)
+
+    monkeypatch.setattr(rejected_exit, "get", page)
+    if missing:
+        with pytest.raises(SwoopUpstreamError):
+            swoop.search_next_leg(selector)
+        assert len(rejected_exit.gets) == 1
+        return
+    result = swoop.search_next_leg(selector)
+    assert result.result_scope == "limited" and not result.is_complete
+    assert len(rejected_exit.gets) == len(rejected_exit.posts) == 2
+    resolved = _selection.decode_trip_selector(result.results[0].selector)
+    assert resolved["query_legs"] == _selection.decode_trip_selector(selector)["query_legs"]
+    assert resolved["selected_legs"][1][0][4] == "CM"
+    assert resolved["exclude_separate_tickets"] and not resolved["include_basic_economy"]

@@ -95,3 +95,20 @@ roundtrip outbound option as a fully selected return itinerary.
 
 Related upstream work: https://github.com/punitarani/fli#search-transport.
 No browser profile, cookies, or generated security tokens are persisted.
+
+### Recovering a selected connection (2026-12-26)
+
+On PTY–MIA, February 10–17, 2027, three archived pages omitted the selected
+AV316 and AV310 via SAL. Each had ten other outbound options. Filtering the
+page to AV returned five options, including the exact selection. The page
+mirrored the carrier on both directions even when supplied on just one.
+The selected-flight search then returned three MIA–PTY options via BOG,
+each USD 611 for the trip. Confirmed through `search_next_leg` on a dev exit
+with separate tickets excluded.
+
+Only when replaying a single-carrier connecting outbound on an unrestricted
+roundtrip do we focus the fallback page on that carrier. We still compare
+every segment in order. The RPC, saved query and actual return search retain
+the original filters. This uses the existing page request and deadline. The
+shorter list can still omit an itinerary, particularly when the return needs
+another airline. A miss remains a refusal, never proof of unavailability.

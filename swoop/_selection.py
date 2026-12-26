@@ -632,8 +632,15 @@ def resolve_trip_selector(
         bounded = _budget_transport(transport, deadline)
         if coverage is not None:
             coverage.result.rpc_calls += 1
+        # Only a single-carrier connecting outbound has an unambiguous
+        # carrier to focus on. Still require the exact ordered flights below.
+        outbound = selected_legs[index]
+        carriers = {flight[4] for flight in outbound}
+        replay_carrier = (outbound[0][4] if index == 0 and len(query_legs) == 2
+                          and len(outbound) > 1 and len(carriers) == 1 else None)
         stage_result = _search_from_legs(
             staged_legs,
+            replay_carrier=replay_carrier,
             carry_on_bags=payload.get("carry_on_bags", 0),
             checked_bags=payload.get("checked_bags", 0),
             max_price=payload.get("max_price"),

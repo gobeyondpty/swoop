@@ -319,6 +319,7 @@ def _search_from_legs(
     carry_on_bags: int = 0,
     checked_bags: int = 0,
     max_price: Optional[int] = None,
+    replay_carrier: Optional[str] = None,
 ) -> Optional[RawSearchResult]:
     """Search Google Flights from normalized leg definitions."""
     deadline = transport_deadline(transport.timeout)
@@ -354,6 +355,11 @@ def _search_from_legs(
         if transport.fallback_proxies or exc.grpc_code not in (9, 13) or not supports_search_page(legs):
             raise
         remaining_timeout(deadline)
+        if replay_carrier and not any(leg.get("airlines") or leg.get("exclude_airlines") for leg in legs):
+            # The short page often omits connections. Focus this prefix lookup
+            # only. The roundtrip page mirrors its carrier filter on both legs.
+            legs = [dict(leg, airlines=[replay_carrier]) for leg in legs]
+            request[1][13] = [_build_segment_from_leg(leg) for leg in legs]
         try:
             result = fetch_search_page(
                 _get_transport_client(transport), legs, filters=request[1],
