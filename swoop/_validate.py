@@ -85,7 +85,7 @@ def validate_adults(adults: int) -> None:
     Raises:
         ValueError: If adults < 1.
     """
-    if not isinstance(adults, int) or adults < 1:
+    if type(adults) is not int or adults < 1:
         raise ValueError(f"adults must be >= 1, got {adults!r}")
 
 
@@ -109,7 +109,7 @@ def validate_time_range(hour: Optional[int], field_name: str, min_val: int, max_
     """
     if hour is None:
         return
-    if not isinstance(hour, int) or hour < min_val or hour > max_val:
+    if type(hour) is not int or hour < min_val or hour > max_val:
         raise ValueError(
             f"{field_name} must be between {min_val} and {max_val}, got {hour!r}"
         )

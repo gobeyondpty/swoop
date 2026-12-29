@@ -102,6 +102,7 @@ import logging
 import os
 from typing import Iterable, Optional
 from dataclasses import replace
+from datetime import date as _date
 
 from ._selection import (
     build_request_legs_from_selected,
@@ -1386,16 +1387,21 @@ def _validate_hotel_inputs(
     adults: int,
     child_ages: Optional[list[int]],
     rooms: int,
+    currency: str,
 ) -> None:
-    if not query:
+    if not isinstance(query, str) or not query.strip():
         raise ValueError("query is required")
     validate_date(check_in, "check_in")
     validate_date(check_out, "check_out")
+    if _date.fromisoformat(check_out) <= _date.fromisoformat(check_in):
+        raise ValueError("check_out must be after check_in")
+    if not isinstance(currency, str) or len(currency) != 3 or not currency.isascii() or not currency.isalpha():
+        raise ValueError("currency must be a three-letter ISO 4217 code")
     validate_adults(adults)
-    if rooms < 1:
+    if type(rooms) is not int or rooms < 1:
         raise ValueError("rooms must be at least 1")
     for age in child_ages or []:
-        if age < 0 or age > 17:
+        if type(age) is not int or age < 0 or age > 17:
             raise ValueError("child ages must be between 0 and 17")
 
 
@@ -1475,7 +1481,7 @@ def hotels(
     Returns:
         A :class:`HotelSearchResult` containing hotel cards.
     """
-    _validate_hotel_inputs(query, check_in, check_out, adults, child_ages, rooms)
+    _validate_hotel_inputs(query, check_in, check_out, adults, child_ages, rooms, currency)
     from ._hotels import (
         HOTEL_AMENITY_VALUES,
         HOTEL_BRAND_VALUES,
@@ -1564,7 +1570,7 @@ def hotels(
         adults=adults,
         child_ages=child_ages,
         rooms=rooms,
-        currency=currency,
+        currency=currency.upper(),
         sort_by=sort_by,
         min_price=min_price,
         max_price=max_price,
@@ -1602,7 +1608,7 @@ def hotel_prices(
     """Fetch bookable provider prices for a hotel token."""
     if not hotel_token:
         raise ValueError("hotel_token is required")
-    _validate_hotel_inputs(query or hotel_token, check_in, check_out, adults, child_ages, rooms)
+    _validate_hotel_inputs(query or hotel_token, check_in, check_out, adults, child_ages, rooms, currency)
 
     from ._hotels import fetch_hotel_prices
 
@@ -1614,7 +1620,7 @@ def hotel_prices(
         adults=adults,
         child_ages=child_ages,
         rooms=rooms,
-        currency=currency,
+        currency=currency.upper(),
         transport=transport,
     )
 

@@ -6,6 +6,7 @@ from dataclasses import replace
 
 import json
 import logging
+import math
 import re
 import urllib.parse
 from typing import Any, Optional
@@ -146,9 +147,10 @@ def _parse_int(value: Any) -> Optional[int]:
     if isinstance(value, bool) or value is None:
         return None
     try:
-        return int(round(float(value)))
-    except (TypeError, ValueError):
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
         return None
+    return round(number) if math.isfinite(number) and number >= 0 else None
 
 
 def _parse_float(value: Any) -> Optional[float]:
@@ -197,10 +199,18 @@ def _price_value(block: Any) -> Optional[int]:
         parsed = _parse_int(value)
         if parsed is not None:
             return parsed
-    match = re.search(r"[\d,]+", label)
-    if match:
-        return int(match.group(0).replace(",", ""))
-    return None
+    match = re.search(r"[\d.,]+", label)
+    if not match or re.search(r"[-−]\D*$", label[:match.start()]):
+        return None
+    # The last separator denotes cents only when followed by one or two
+    # digits. Otherwise both '.' and ',' can be thousands separators.
+    amount = match.group()
+    decimal = re.search(r"[.,](\d{1,2})$", amount)
+    whole = amount[:decimal.start()] if decimal else amount
+    if not re.fullmatch(r"\d+|\d{1,3}([.,])\d{3}(?:\1\d{3})*", whole):
+        return None
+    digits = whole.replace(",", "").replace(".", "")
+    return _parse_int(f"{digits}.{decimal[1]}" if decimal else digits)
 
 
 def _first_image_url(value: Any) -> Optional[str]:
@@ -1185,7 +1195,9 @@ def _enrich_booking_tokens(
                 browser_params=browser_params,
                 transport=transport,
             )
-        except (SwoopHTTPError, SwoopParseError, SwoopRateLimitError, SwoopUpstreamError):
+        except SwoopRateLimitError:
+            raise
+        except (SwoopHTTPError, SwoopParseError, SwoopUpstreamError):
             logger.debug("Hotel token enrichment failed for %s", hotel.name, exc_info=True)
             continue
 
@@ -1276,7 +1288,7 @@ def parse_hotel_reviews_payload(
                         max_rating=_parse_float(_safe_get(rating, [1])),
                         relative_date=_safe_get(raw, [1]) if isinstance(_safe_get(raw, [1]), str) else None,
                         text=_review_text(_safe_get(raw, [3])),
-                        url=url if isinstance(url, str) else None,
+                        url=_normalize_url(url),
                     )
                 )
     return HotelReviewsResult(reviews=reviews, hotel_token=hotel_token)
@@ -1438,7 +1450,9 @@ def fetch_hotels(
                     browser_params=browser_params,
                     transport=transport,
                 )
-            except (SwoopHTTPError, SwoopParseError, SwoopRateLimitError, SwoopUpstreamError):
+            except SwoopRateLimitError:
+                raise
+            except (SwoopHTTPError, SwoopParseError):
                 logger.debug("Hotel filtered search RPC failed", exc_info=True)
             else:
                 filtered_result = parse_hotels_payload(
@@ -1522,7 +1536,7 @@ def fetch_hotels(
             browser_params=browser_params,
             transport=transport,
         )
-    except (SwoopParseError, SwoopUpstreamError):
+    except (SwoopParseError, SwoopUpstreamError) as error:
         logger.debug("Hotel results RPC did not return parseable results", exc_info=True)
         seed_result = _prefer_page_result(seed_result, page_result)
         if include_booking_tokens:
@@ -1540,7 +1554,7 @@ def fetch_hotels(
                 transport=transport,
                 limit=token_enrichment_limit,
             )
-        return _filter_and_sort_hotels(
+        fallback = _filter_and_sort_hotels(
             seed_result,
             sort_by=sort_by,
             min_price=min_price,
@@ -1551,6 +1565,9 @@ def fetch_hotels(
             min_hotel_class=min_hotel_class,
             require_booking_token=require_booking_token,
         )
+        if isinstance(error, SwoopUpstreamError) and not fallback.hotels:
+            raise
+        return fallback
 
     result = parse_hotels_payload(
         results_data,

@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import json
 import urllib.parse
+from unittest.mock import Mock
 
 import pytest
 
+import swoop
+from swoop import _hotels
 from swoop.exceptions import SwoopParseError, SwoopUpstreamError
 from swoop._hotels import (
     HOTEL_RESULTS_RPC,
@@ -775,3 +778,80 @@ def test_build_reviews_payload_places_hotel_token_at_captured_index():
     assert payload[-1] == [[]]
     assert HOTEL_RESULTS_RPC == "M0CRd"
     assert HOTEL_REVIEWS_RPC == "ocp93e"
+
+
+@pytest.mark.parametrize("error", [swoop.SwoopRateLimitError(), SwoopUpstreamError(13)])
+def test_filtered_hotel_rejections_propagate(monkeypatch, error):
+    monkeypatch.setattr(_hotels, "_get_client", Mock())
+    monkeypatch.setattr(_hotels, "get_page", Mock(return_value=""))
+    post = Mock(side_effect=[_broad_universal_payload(), error])
+    monkeypatch.setattr(_hotels, "_post_travel_rpc", post)
+    with pytest.raises(type(error)) as caught:
+        fetch_hotels("NYC", check_in="2026-06-01", check_out="2026-06-03", has_pool=True)
+    assert caught.value is error
+    assert post.call_count == 2
+
+
+def test_results_rejection_propagates_if_no_seed_cards_match(monkeypatch):
+    monkeypatch.setattr(_hotels, "_get_client", Mock())
+    monkeypatch.setattr(_hotels, "get_page", Mock(return_value=""))
+    post = Mock(side_effect=[_broad_universal_payload(), SwoopUpstreamError(13)])
+    monkeypatch.setattr(_hotels, "_post_travel_rpc", post)
+    with pytest.raises(SwoopUpstreamError):
+        fetch_hotels("NYC", check_in="2026-06-01", check_out="2026-06-03", min_total_price=9999)
+    assert post.call_args.args[1] == HOTEL_RESULTS_RPC
+
+
+def test_token_enrichment_stops_at_first_rate_limit(monkeypatch):
+    result = parse_hotels_payload(_broad_universal_payload(), query="NYC")
+    assert len(result.hotels) == 2
+    post = Mock(side_effect=swoop.SwoopRateLimitError())
+    monkeypatch.setattr(_hotels, "_post_travel_rpc", post)
+    with pytest.raises(swoop.SwoopRateLimitError):
+        _hotels._enrich_booking_tokens(
+            Mock(), result, page_url="", check_in="2026-06-01", check_out="2026-06-03",
+        )
+    post.assert_called_once()
+
+
+@pytest.mark.parametrize("value", [True, False, -1, -0.1, float("nan"), float("inf"), -float("inf"), "inf"])
+def test_invalid_hotel_amounts_allow_a_valid_fallback(value):
+    assert _hotels._parse_int(value) is None
+    assert _hotels._price_value(["€1.250", value]) == 1250
+
+
+@pytest.mark.parametrize(("label", "price"), [
+    ("€1.250", 1250), ("$1.250,50", 1250), ("$1,250.50", 1250),
+    ("€1.234.567,85", 1234568), ("$1,250", 1250), ("€99,95", 100),
+    ("$,", None), ("$...", None), ("-$12", None), ("€-23", None),
+])
+def test_hotel_label_prices(label, price):
+    assert _hotels._price_value([label]) == price
+    assert _hotels._price_value([label, 42]) == 42
+
+
+@pytest.mark.parametrize(("url", "expected"), [
+    ("javascript:alert(1)", None), ("data:text/html,x", None),
+    ("//example.org/review", "https://example.org/review"),
+])
+def test_hotel_review_urls(url, expected):
+    row = [["Reviewer", url], "yesterday", [4, 5], []]
+    result = parse_hotel_reviews_payload([[[[["Source"], [row]]]]])
+    assert result.reviews[0].url == expected
+
+
+@pytest.mark.parametrize("operation", ["hotels", "hotel_prices"])
+@pytest.mark.parametrize("invalid", [
+    {"query": "  "}, {"check_out": "2026-06-01"}, {"check_out": "2026-05-31"},
+    {"currency": "US"}, {"currency": "US1"}, {"currency": "ÜSD"},
+    {"adults": True}, {"rooms": True}, {"rooms": 1.5}, {"child_ages": [False]}, {"child_ages": [2.5]},
+])
+def test_invalid_hotel_inputs_rejected_before_fetch(monkeypatch, operation, invalid):
+    fetch = Mock()
+    monkeypatch.setattr(_hotels, "fetch_" + operation, fetch)
+    kwargs = dict(query="NYC", check_in="2026-06-01", check_out="2026-06-03")
+    if operation == "hotel_prices":
+        kwargs["hotel_token"] = "example"
+    with pytest.raises(ValueError):
+        getattr(swoop, operation)(**{**kwargs, **invalid})
+    fetch.assert_not_called()

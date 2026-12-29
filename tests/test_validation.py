@@ -234,3 +234,11 @@ class TestValidateSearchParams:
             validate_search_params("JFK", "LAX", "2026-06-01", return_date="2026-06-08", return_earliest_departure=-1)
         with pytest.raises(ValueError, match="return_latest_departure"):
             validate_search_params("JFK", "LAX", "2026-06-01", return_date="2026-06-08", return_latest_departure=25)
+
+
+@pytest.mark.parametrize("flag", [True, False])
+def test_flags_are_not_adults_or_hours(flag):
+    with pytest.raises(ValueError):
+        validate_adults(flag)
+    with pytest.raises(ValueError):
+        validate_time_range(flag, "hour", 0, 23)
