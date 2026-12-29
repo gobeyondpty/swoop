@@ -245,10 +245,12 @@ def try_hint_price(payload: dict[str, Any], *, transport: TransportConfig,
     """Try one authoritative booking RPC; zero attempts for ineligible hints."""
     hint = payload.get("pricing_hint")
     try:
+        currency = transport.currency.upper() if transport.currency is not None else None
+        saved_currency = payload.get("currency")
         if (payload.get("exclude_separate_tickets") is not True or not isinstance(hint, dict)
                 or _country(payload.get("country")) is None
                 or _country(transport.country) != _country(payload.get("country"))
-                or transport.currency != payload.get("currency")
+                or currency != (saved_currency.upper() if saved_currency is not None else None)
                 or type(hint.get("created_at")) is not int
                 or not 0 <= time.time() - hint["created_at"] <= MAX_HINT_AGE_SECONDS
                 or len(json.dumps(hint, separators=(",", ":")).encode()) > MAX_HINT_BYTES
@@ -259,7 +261,7 @@ def try_hint_price(payload: dict[str, Any], *, transport: TransportConfig,
         if not isinstance(token, str) or not token.strip():
             return None, 0
         itineraries = _snapshot_itineraries(payload, hint)
-        if transport.currency is not None and any(i.currency != transport.currency for i in itineraries):
+        if currency is not None and any(i.currency != currency for i in itineraries):
             return None, 0
         _validate_context(payload)
     except (ValueError, TypeError, KeyError, AttributeError):

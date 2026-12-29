@@ -34,7 +34,7 @@ from .decoder import _decode_price_info, _safe_get, raise_if_error_envelope
 from .exceptions import SwoopHTTPError, SwoopParseError, SwoopRateLimitError
 from .models import ExploreDestination, ExploreResult, Passengers, TransportConfig
 from ._session import client_for_session, get_page, routed_session, session_lock
-from .rpc import _apply_country, _encode_f_req_payload, _get_client, _post_with_retry
+from .rpc import _apply_country, _effective_country, _encode_f_req_payload, _get_client, _post_with_retry
 
 logger = logging.getLogger(__name__)
 
@@ -399,12 +399,12 @@ def fetch_explore(
 ) -> ExploreResult:
     """Fetch Explore destination suggestions from Google Flights."""
     client = client_for_session(transport, _get_client)
-    page_url = _apply_country(EXPLORE_PAGE_URL, transport.country)
-    rpc_base = _apply_country(EXPLORE_RPC_URL, transport.country)
-    cache_key = f"{transport.proxy or ''}|{transport.impersonate or ''}|{transport.country or ''}"
-
-    if transport._route_state is not None:
-        cache_key = "route-session:" + client.session_id
+    country = _effective_country(transport.country)
+    page_url = _apply_country(EXPLORE_PAGE_URL, country)
+    rpc_base = _apply_country(EXPLORE_RPC_URL, country)
+    session_key = (f"route-session:{client.session_id}" if transport._route_state is not None
+                   else f"{transport.proxy or ''}|{transport.impersonate or ''}")
+    cache_key = f"{session_key}|{(country or '').upper()}"
 
     body = _encode_explore_f_req(
         _build_explore_payload(
@@ -419,8 +419,8 @@ def fetch_explore(
         "origin": "https://www.google.com",
     }
 
-    if transport.currency:
-        headers["x-goog-ext-259736195-jspb"] = _currency_header(transport.country, transport.currency)
+    if country or transport.currency:
+        headers["x-goog-ext-259736195-jspb"] = _currency_header(country, transport.currency)
 
     used_cache = False
 

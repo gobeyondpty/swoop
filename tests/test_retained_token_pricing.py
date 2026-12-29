@@ -510,3 +510,15 @@ def test_airline_direct_selector_requires_confirmed_eligible_airline(monkeypatch
     else:
         assert result is not None and result.price == direct_price and not result.is_estimate
         assert all(option.is_airline_direct for option in result.booking_options)
+
+
+def test_retained_currency_case_does_not_trigger_shopping_replay(monkeypatch):
+    _, legs, trips = _source()
+    transport = TransportConfig(country="US")
+    transport.currency = "usd"
+    selector = selection.encode_trip_selector(request_legs=legs, itineraries=trips,
+        cabin="economy", include_basic_economy=False, exclude_separate_tickets=True, transport=transport)
+    monkeypatch.setattr(selection, "get_trip_booking_results", lambda *a, **kw: [_option(trips)])
+    monkeypatch.setattr(selection, "_search_from_legs", lambda *a, **kw: pytest.fail("unexpected replay"))
+    result = selection.price_trip_selector(selector, transport=TransportConfig(country="US", currency="USD"))
+    assert result.price == 375 and result.rpc_calls == 1

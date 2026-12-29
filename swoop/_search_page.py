@@ -14,7 +14,9 @@ from urllib.parse import urlencode
 from .builders import CABIN_CLASS_MAP, CabinClass, TFSData, _PBPassengers, _apply_tfs_leg
 from .decoder import RawSearchResult, decode_result
 from .exceptions import SwoopError, SwoopHTTPError, SwoopParseError, SwoopRateLimitError, SwoopTransportError, SwoopUpstreamError
-from ._transport_budget import remaining_timeout, transport_deadline
+from ._session import BudgetedResponse
+from ._transport_budget import request_timeout, transport_deadline
+from .rpc import _effective_country, _retry_after
 from .models import Passengers, TransportConfig
 from .response_observer import read_response_body
 from .diagnostics import measure_decode, measure_http
@@ -93,10 +95,12 @@ TFS encoding here; reject them rather than return flights ignoring the intent.
         # The results page uses this fare-view setting alongside TFS field 25.
         params["tfu"] = "EgYIABAAGAA"
     if transport.currency:
-        params["curr"] = transport.currency
-    if transport.country:
-        params["gl"] = transport.country.upper()
-    timeout = remaining_timeout(deadline)
+        params["curr"] = transport.currency.upper()
+    country = _effective_country(transport.country)
+    if country:
+        params["gl"] = country.upper()
+    timeout = request_timeout(transport, deadline)
+    response = None
     try:
         with measure_http(transport, "shopping", "page", "GET") as measurement:
             response = client.get(
@@ -109,18 +113,23 @@ TFS encoding here; reject them rather than return flights ignoring the intent.
                 method="GET", required=response.status_code == 200) if response.status_code == 200 or transport.response_observer else ""
             if response.status_code == 200:
                 measurement.body(text)
-                remaining_timeout(deadline)
+                request_timeout(transport, deadline)
+        if response.status_code == 429:
+            error = SwoopRateLimitError()
+            error.retry_after = _retry_after(getattr(response, "headers", {}))
+            raise error
+        if response.status_code != 200:
+            raise SwoopHTTPError(response.status_code)
     except SwoopError:
         raise
     except Exception as exc:
         raise SwoopTransportError("Google Flights page transport failed while sending or reading a response") from exc
-    if response.status_code == 429:
-        raise SwoopRateLimitError()
-    if response.status_code != 200:
-        raise SwoopHTTPError(response.status_code)
+    finally:
+        if isinstance(response, BudgetedResponse):
+            response.close()
     with measure_decode(transport):
         result = decode_result(_page_payload(text))
-    remaining_timeout(deadline)
+    request_timeout(transport, deadline)
     result._result_scope = "limited"
     # The page ranks best flights by default. Honor the requested ordering over
     # the returned inventory without claiming the page provides every RPC row.

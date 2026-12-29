@@ -833,3 +833,51 @@ def test_dated_roundtrip_rejects_ambiguous_or_unsupported_lengths(length):
     import swoop
     with pytest.raises(ValueError, match="fixed trip_length"):
         swoop.explore("JFK", departure_date="2027-02-10", trip_length=length)
+
+
+@pytest.mark.parametrize("length", [(True, True), (1, True), (1.0, 1), (7,), (7, 7, 7), 7])
+@pytest.mark.parametrize("departure", [None, "2027-02-10"])
+def test_invalid_trip_length_rejected_before_explore(monkeypatch, length, departure):
+    import swoop
+    monkeypatch.setattr("swoop._explore.fetch_explore", lambda *a, **kw: pytest.fail("unexpected fetch"))
+    with pytest.raises(ValueError, match="trip_length"):
+        swoop.explore("JFK", departure_date=departure, trip_length=length)
+
+
+def test_explore_horizon_covers_both_dates_and_includes_last_day(monkeypatch):
+    from datetime import timedelta
+    from unittest.mock import Mock
+    import swoop
+    from swoop import rpc
+
+    last = rpc._last_bookable_date()
+    fetch = Mock(return_value=swoop.ExploreResult(origin="JFK", destinations=[]))
+    monkeypatch.setattr("swoop._explore.fetch_explore", fetch)
+    with pytest.raises(swoop.SwoopBookingHorizonError) as error:
+        swoop.explore("JFK", one_way=True, departure_date=(last + timedelta(days=1)).isoformat())
+    assert error.value.last_date == last.isoformat()
+    with pytest.raises(swoop.SwoopBookingHorizonError):
+        swoop.explore("JFK", departure_date=last.isoformat(), trip_length=(1, 1))
+    fetch.assert_not_called()
+    swoop.explore("JFK", departure_date=(last - timedelta(days=7)).isoformat(), trip_length=(7, 7))
+    assert fetch.call_args.kwargs["nights"] == 7
+
+
+def test_explore_session_and_currency_header_follow_default_country(monkeypatch):
+    from unittest.mock import Mock
+    import swoop
+    from swoop import _explore, rpc
+
+    monkeypatch.setattr(rpc, "_default_country", None)
+    client = Mock()
+    client.get.return_value.text = '"cfb2h":"BL123","FdrFJe":"SID123"'
+    client.post.return_value.status_code = 200
+    client.post.return_value.text = (FIX / "jfk_response.txt").read_text()
+    monkeypatch.setattr(_explore, "_get_client", lambda *args: client)
+    for country, currency, expected in [("US", None, "USD"), ("GB", None, "GBP"), ("GB", "eur", "EUR")]:
+        swoop.set_country(country)
+        _explore.fetch_explore("JFK", transport=swoop.TransportConfig(currency=currency))
+        post = client.post.call_args
+        assert "gl=" + country in post.args[0]
+        assert json.loads(post.kwargs["headers"]["x-goog-ext-259736195-jspb"])[1:3] == [country, expected]
+    assert client.get.call_count == 2

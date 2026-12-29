@@ -264,7 +264,7 @@ def test_cancel_after_bootstrap_never_dispatches_rpc_or_fallback(monkeypatch):
 
 def test_public_capabilities_preserve_signatures_and_unknown_is_not_admitted():
     for name in ('search','search_raw','deals','explore','hotels','hotel_prices','hotel_reviews',
-                 'price_selector','calendar_prices','get_calendar','get_price_graph'):
+                 'price_selector','calendar','calendar_prices','get_calendar','get_price_graph'):
         function = getattr(swoop, name)
         assert supports_policy(function)
         assert inspect.signature(function) == inspect.signature(function.__wrapped__)

@@ -274,3 +274,52 @@ def test_regression_2149_rpc_page_fallback_retains_airline_exclusion(rejected_ex
     info = PB.Info.FromString(base64.b64decode(params['tfs'][0]))
     assert list(info.data[0].exclude_airlines) == ['AA']
     assert not info.data[0].airlines
+
+
+def _fetch_page(client, transport):
+    from swoop._search_page import fetch_search_page
+
+    return fetch_search_page(client, [{"origin": "JFK", "destination": "LAX", "date": "2026-11-15"}],
+                             cabin="economy", passengers=swoop.Passengers(), sort=1,
+                             exclude_basic_economy=False, transport=transport)
+
+
+@pytest.mark.parametrize("check", ["cancel", "lease"])
+def test_page_checks_cancellation_and_lease_before_get(rejected_exit, check):
+    def stop():
+        raise RuntimeError("stopped")
+
+    transport = swoop.TransportConfig()
+    if check == "cancel":
+        transport._cancel_check = stop
+    else:
+        transport._source_lease = SimpleNamespace(check=stop)
+    with pytest.raises(RuntimeError, match="stopped"):
+        _fetch_page(rejected_exit, transport)
+    assert not rejected_exit.gets
+
+
+@pytest.mark.parametrize("status", [200, 429])
+def test_page_closes_response_and_preserves_locale_and_retry_after(monkeypatch, rejected_exit, status):
+    from unittest.mock import Mock
+    from swoop._session import BudgetedResponse
+
+    monkeypatch.setattr(rpc, "_default_country", None)
+    swoop.set_country("gb")
+    transport = swoop.TransportConfig(request_timeout=3)
+    transport.currency = "eur"
+    response = Mock(status_code=status, text=rejected_exit.html, headers={"Retry-After": "42"})
+    release = Mock()
+    client = Mock()
+    client.get.return_value = BudgetedResponse(response, transport, release)
+    if status == 429:
+        with pytest.raises(SwoopRateLimitError) as error:
+            _fetch_page(client, transport)
+        assert error.value.retry_after == 42
+    else:
+        _fetch_page(client, transport)
+    params = parse_qs(urlparse(client.get.call_args.args[0]).query)
+    assert params["gl"] == ["GB"] and params["curr"] == ["EUR"]
+    assert client.get.call_args.kwargs["timeout"] == 3
+    response.close.assert_called_once()
+    release.assert_called_once()

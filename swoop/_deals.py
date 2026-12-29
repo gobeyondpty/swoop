@@ -18,7 +18,7 @@ from .exceptions import SwoopParseError
 from .models import Deal, DealsResult, Passengers, TransportConfig
 from .response_observer import read_response_body
 from ._session import client_for_session, get_page, routed_session
-from .rpc import _apply_country, _encode_f_req_payload, _get_client, _post_with_retry
+from .rpc import _apply_country, _effective_country, _encode_f_req_payload, _get_client, _post_with_retry
 
 logger = logging.getLogger(__name__)
 
@@ -375,13 +375,14 @@ def fetch_deals(
         include_basic_economy=include_basic_economy,
         exclude_separate_tickets=exclude_separate_tickets,
     )
-    url = _apply_country(DEALS_RPC_URL, transport.country)
+    country = _effective_country(transport.country)
+    url = _apply_country(DEALS_RPC_URL, country)
     body = f"f.req={encoded_payload}".encode()
 
     headers = {
         "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
         "x-same-domain": "1",
-        "x-goog-ext-259736195-jspb": _currency_header(transport.country, transport.currency),
+        "x-goog-ext-259736195-jspb": _currency_header(country, transport.currency),
         "referer": "https://www.google.com/travel/flights/deals",
     }
 
@@ -408,8 +409,8 @@ def fetch_deals(
         return DealsResult(deals=[], origin=origin_label)
 
     # Determine currency from country
-    cc = (transport.country or "US").upper()
-    currency = transport.currency or _COUNTRY_CURRENCY.get(cc, "USD")
+    cc = (country or "US").upper()
+    currency = transport.currency.upper() if transport.currency else _COUNTRY_CURRENCY.get(cc, "USD")
 
     # Step 4: Parse individual deals
     deals: list[Deal] = []

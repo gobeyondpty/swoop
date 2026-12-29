@@ -1046,13 +1046,23 @@ def explore(
         raise ValueError(f"max_stops must be 0, 1, or 2, got {max_stops!r}")
     if one_way and trip_length is not None:
         raise ValueError("trip_length is roundtrip-only; it cannot be combined with one_way")
+    if trip_length is not None and (
+        not isinstance(trip_length, tuple) or len(trip_length) != 2
+        or any(type(length) is not int for length in trip_length)
+    ):
+        raise ValueError("trip_length must be a pair of integer night counts")
     nights = None
     if departure_date is not None:
+        from .rpc import _last_bookable_date
+
         validate_date(departure_date, "departure_date")
         if not one_way:
             if not trip_length or trip_length[0] != trip_length[1] or not 1 <= trip_length[0] <= 23:
                 raise ValueError("Dated roundtrip Explore needs a fixed trip_length of 1 to 23 nights")
             nights = trip_length[0]
+        last = _last_bookable_date()
+        if (last - _date.fromisoformat(departure_date)).days < (nights or 0):
+            raise SwoopBookingHorizonError(last.isoformat())
     from ._explore import fetch_explore
 
     result = fetch_explore(
@@ -1859,7 +1869,7 @@ def __dir__() -> list[str]:
 from ._session import mark_policy as _mark_policy
 for _entrypoint in (search, search_legs, search_raw, search_next_leg, check_price,
                     price_selector, price_legs, deals, explore, search_deal, price_deal,
-                    price_explore, price_explore_all, calendar_prices, get_calendar,
+                    price_explore, price_explore_all, calendar, calendar_prices, get_calendar,
                     get_price_graph, get_booking_results, hotels, hotel_prices, hotel_reviews):
     globals()[_entrypoint.__name__] = _mark_policy(_entrypoint)
 from . import rpc as _policy_rpc

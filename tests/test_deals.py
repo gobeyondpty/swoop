@@ -1036,3 +1036,25 @@ class TestDealsCLI:
         # The formula prefix is neutered with a leading single quote
         assert "'=cmd|/c calc.exe" in result.output
         assert "'+SUM(A1:A2)" in result.output
+
+
+@pytest.mark.parametrize("override,currency,expected", [
+    (None, None, "GBP"), ("ca", None, "CAD"), (None, "eur", "EUR"),
+])
+def test_deals_header_and_prices_use_same_point_of_sale(monkeypatch, override, currency, expected):
+    import swoop
+    from swoop import _deals, rpc
+
+    monkeypatch.setattr(rpc, "_default_country", None)
+    swoop.set_country("gb")
+    client = MagicMock()
+    client.post.return_value.status_code = 200
+    client.post.return_value.text = _load_fixture("deals_streaming.txt")
+    transport = swoop.TransportConfig(country=override)
+    transport.currency = currency
+    result = _deals.fetch_deals("JFK", transport=transport, _client=client)
+    country = (override or "GB").upper()
+    assert "gl=" + country in client.post.call_args.args[0]
+    header = client.post.call_args.kwargs["headers"]["x-goog-ext-259736195-jspb"]
+    assert json.loads(header)[1:3] == [country, expected]
+    assert {deal.currency for deal in result.deals} == {expected}
