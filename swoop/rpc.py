@@ -12,6 +12,7 @@ from datetime import date as _date, datetime, timedelta, timezone
 import json
 import logging
 import threading
+import time
 import urllib.parse
 from typing import Any, Optional
 
@@ -450,7 +451,7 @@ def set_proxy(proxy: Optional[str]) -> None:
 
     .. note::
 
-        Not thread-safe.  If you need per-thread proxy control, pass
+        This default is process-wide. For per-thread proxy control, pass
         ``proxy=`` explicitly to each call instead.
 
     Args:
@@ -463,10 +464,13 @@ def set_proxy(proxy: Optional[str]) -> None:
         swoop.set_proxy("socks5://myserver:1080")
     """
     global _default_proxy
-    if proxy != _default_proxy:
-        # Only evict the old default-proxy client; leave per-call clients intact
-        old_key = _default_proxy or ""
-        _clients.pop(old_key, None)
+    with _clients_lock:
+        if proxy == _default_proxy:
+            return
+        old_proxy = _default_proxy or ""
+        for key in list(_clients):
+            if key.partition("|")[0] == old_proxy:
+                del _clients[key]
         _default_proxy = proxy
 
 
@@ -482,10 +486,10 @@ def _get_client(proxy: Optional[str] = None, impersonate: Optional[str] = None) 
     """
     from primp import Client
 
-    effective_proxy = proxy if proxy is not None else _default_proxy
     effective_impersonate = impersonate or "chrome"
-    key = f"{effective_proxy or ''}|{effective_impersonate}"
     with _clients_lock:
+        effective_proxy = proxy if proxy is not None else _default_proxy
+        key = f"{effective_proxy or ''}|{effective_impersonate}"
         if key not in _clients:
             # Evict oldest entry if cache is full to prevent unbounded growth
             # when callers rotate through many proxy URLs or impersonate profiles.
@@ -581,6 +585,29 @@ def _retry_after(headers: Any) -> Optional[float]:
     return max(0.0, seconds) if math.isfinite(seconds) else None
 
 
+def _http_failure(transport: TransportConfig, status: int, retry_after: Optional[float]) -> SwoopHTTPError:
+    from ._adaptive import note_failure
+
+    error = SwoopRateLimitError() if status == 429 else SwoopHTTPError(status)
+    error.retry_after = retry_after
+    note_failure(transport, error)
+    return error
+
+
+def _wait_for_retry(transport: TransportConfig, delay: float) -> None:
+    check = transport._cancel_check
+    if check is None:
+        time.sleep(delay)
+        return
+    end = time.monotonic() + delay
+    while True:
+        check()
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            return
+        time.sleep(min(0.05, remaining))
+
+
 def _post_with_retry(
     client: Any,
     url: str,
@@ -602,7 +629,6 @@ def _post_with_retry(
         SwoopHTTPError: If a non-200/non-429 response is received.
     """
     import random
-    import time
 
     if transport._source_lease is not None and transport.address_family == "ipv6":
         from ._session import BudgetedClient
@@ -659,25 +685,20 @@ def _post_with_retry(
         if status_code == 429 and attempt < transport.retries:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                raise SwoopRateLimitError()
+                raise _http_failure(transport, status_code, retry_after)
             delay = max(retry_after or 0, (2 ** attempt) + random.uniform(0, 1))
             if delay >= remaining:
                 # A wait that leaves no time to dispatch cannot buy a retry.
                 # Return the remaining budget to caller-controlled failover.
-                raise SwoopRateLimitError()
+                raise _http_failure(transport, status_code, retry_after)
             logger.info(
                 "HTTP 429 from %s, retrying in %.1fs (attempt %d/%d)",
                 short_url, delay, attempt + 1, transport.retries,
             )
-            measure_retry_wait(transport, lambda: time.sleep(delay))
-            if time.monotonic() >= deadline:
-                raise SwoopRateLimitError()
-            continue
-        error = SwoopRateLimitError() if status_code == 429 else SwoopHTTPError(status_code)
-        error.retry_after = retry_after
-        from ._adaptive import note_failure
-        note_failure(transport, error)
-        raise error
+            measure_retry_wait(transport, lambda: _wait_for_retry(transport, delay))
+            if time.monotonic() < deadline:
+                continue
+        raise _http_failure(transport, status_code, retry_after)
 
 
 def _http_post(

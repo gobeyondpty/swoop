@@ -457,3 +457,14 @@ def test_regression_qpx_502_exit_cut_at_its_exchange_cap_records_no_health(monke
     # Our 8 s cap ended the first exit's wait: it fails over but is not route evidence.
     assert timeouts == [2.0, 8.0, 8.0]
     assert [route["reason"] for route in adaptive.health()] == [None, None, None]
+
+
+def test_mutated_config_does_not_repeat_primary_proxy(monkeypatch):
+    # Construction requires a direct primary, but a caller can mutate the config.
+    transport = config()
+    transport.proxy = transport.fallback_proxies[0]
+    calls = client(monkeypatch, [(429, "")])
+    with pytest.raises(SwoopHTTPError) as error:
+        send(transport)
+    assert error.value.status_code == 429
+    assert [call.proxy for call in calls] == [transport.proxy]

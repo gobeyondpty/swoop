@@ -222,3 +222,43 @@ def test_non_429_http_failure_is_not_reclassified_or_retried(clock):
     with pytest.raises(SwoopHTTPError) as caught:
         rpc._post_with_retry(client, rpc.BOOKING_RPC_URL, b"", {}, transport=swoop.TransportConfig(timeout=1, retries=5))
     assert caught.value.status_code == 503 and client.calls == [1] and not clock.waits
+
+
+@pytest.mark.parametrize("elapsed,retries,oversleep", [
+    (5, 1, False),  # response arrives at deadline
+    (3, 1, False),  # Retry-After consumes the remaining budget
+    (2, 1, True),   # actual sleep runs past deadline
+    (0, 0, False),  # no retries left
+])
+def test_all_final_429s_record_the_same_error_and_retry_after(monkeypatch, clock, elapsed, retries, oversleep):
+    from unittest.mock import Mock
+
+    def post(*args, **kwargs):
+        clock.now += elapsed
+        return SimpleNamespace(status_code=429, headers={"Retry-After": "2"})
+
+    if oversleep:
+        monkeypatch.setattr(time, "sleep", lambda seconds: clock.sleep(seconds + 1))
+    note_failure = Mock()
+    monkeypatch.setattr("swoop._adaptive.note_failure", note_failure)
+    transport = swoop.TransportConfig(timeout=5, retries=retries)
+    client = Mock(post=Mock(side_effect=post))
+    with pytest.raises(SwoopRateLimitError) as caught:
+        rpc._post_with_retry(client, rpc.BOOKING_RPC_URL, b"", {}, transport=transport)
+    assert caught.value.retry_after == 2
+    note_failure.assert_called_once_with(transport, caught.value)
+    client.post.assert_called_once()
+    assert clock.waits == ([3] if oversleep else [])
+
+
+def test_cancel_interrupts_429_backoff_before_next_dispatch(clock):
+    def cancel():
+        if clock.now >= 0.1:
+            raise RuntimeError("cancelled")
+
+    client = _retry_client(clock, [(0, 429)])
+    transport = swoop.TransportConfig(timeout=5, retries=1, _cancel_check=cancel)
+    with pytest.raises(RuntimeError, match="cancelled"):
+        rpc._post_with_retry(client, rpc.BOOKING_RPC_URL, b"", {}, transport=transport)
+    assert client.calls == [5]
+    assert clock.waits == [0.05, 0.05]

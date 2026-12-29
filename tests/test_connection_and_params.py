@@ -494,3 +494,21 @@ class TestPassengerPropagation:
         assert call_kwargs[0]["passengers"].children == 1
         assert call_kwargs[0]["passengers"].infants_in_seat == 2
         assert call_kwargs[0]["passengers"].infants_on_lap == 1
+
+
+@pytest.mark.parametrize("old_proxy", [None, "http://example:80"])
+def test_set_proxy_evicts_all_old_profiles_under_lock(monkeypatch, old_proxy):
+    class LockedCache(dict):
+        def __delitem__(self, key):
+            assert rpc._clients_lock.locked()
+            super().__delitem__(key)
+
+    monkeypatch.setattr(rpc, "_default_proxy", old_proxy)
+    monkeypatch.setattr(rpc, "_clients", LockedCache())
+    with patch("primp.Client"):
+        rpc._get_client()
+        rpc._get_client(impersonate="firefox")
+        rpc._get_client(proxy="http://example:8080")
+    assert len(rpc._clients) == 3
+    rpc.set_proxy("http://new:80")
+    assert list(rpc._clients) == ["http://example:8080|chrome"]

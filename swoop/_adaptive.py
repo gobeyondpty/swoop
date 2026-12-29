@@ -220,7 +220,7 @@ def run(operation: str, *, transport: TransportConfig, action: Callable[[Transpo
     deadline = transport_deadline(transport.timeout, deadline)
     if transport._operation_deadline is not None:
         deadline = min(deadline, transport._operation_deadline)
-    proxies = (transport.proxy, *dict.fromkeys(transport.fallback_proxies))
+    proxies = tuple(dict.fromkeys((transport.proxy, *transport.fallback_proxies)))
     ambiguous = False
     last_error: Exception | None = None
     primary_key = ("ipv6@" + transport.local_address if transport.local_address else transport.address_family, transport.impersonate or "chrome", "google")
