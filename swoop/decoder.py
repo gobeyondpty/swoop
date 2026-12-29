@@ -46,6 +46,7 @@ Itinerary summary:
 """
 
 import logging
+import math
 from dataclasses import dataclass, field
 from typing import Any, List, Optional, Tuple
 
@@ -143,6 +144,15 @@ def _safe_tuple(val: Any, length: int, defaults: list) -> tuple:
         seq[i] if i < len(seq) and seq[i] is not None else defaults[i]
         for i in range(length)
     )
+
+
+def _price_number(value: Any, *, signed: bool = False, nearest: bool = False) -> Optional[int]:
+    """Decode a numeric fare in major units. Only price differences may be negative."""
+    if type(value) is not int and not (type(value) is float and math.isfinite(value)):
+        return None
+    if not signed and value < 0:
+        return None
+    return round(value) if nearest else int(value)
 
 
 def _safe_int(value: Any, default: int = 0) -> int:
@@ -653,7 +663,7 @@ def _decode_itinerary(el: list) -> Optional[Itinerary]:
             # Direct integer price at [1][0][1] — more accurate than protobuf
             # (protobuf price is consistently $1 less than the Chrome-displayed price)
             raw_direct = _safe_get(summary_data, [0, 1])
-            if isinstance(raw_direct, int) and raw_direct > 0:
+            if type(raw_direct) is int and raw_direct > 0:
                 direct_price = raw_direct
             token = _safe_get(summary_data, [1], "")
             if isinstance(token, str):
@@ -727,20 +737,12 @@ def _decode_price_range(data: list) -> Optional[PriceRange]:
 
     Structure: data[7][0] = [[None, low_price], [None, high_price]]
     """
-    try:
-        range_data = _safe_get(data, [7, 0])
-        if not isinstance(range_data, list) or len(range_data) < 2:
-            return None
-        low = _safe_get(range_data, [0, 1])
-        high = _safe_get(range_data, [1, 1])
-        if isinstance(low, (int, float)) or isinstance(high, (int, float)):
-            return PriceRange(
-                low=int(low) if isinstance(low, (int, float)) else None,
-                high=int(high) if isinstance(high, (int, float)) else None,
-            )
-    except Exception:
-        pass
-    return None
+    range_data = _safe_get(data, [7, 0])
+    if not isinstance(range_data, list) or len(range_data) < 2:
+        return None
+    low = _price_number(_safe_get(range_data, [0, 1]))
+    high = _price_number(_safe_get(range_data, [1, 1]))
+    return PriceRange(low=low, high=high) if low is not None or high is not None else None
 
 
 def _decode_price_insights(data: list) -> Optional[PriceInsights]:
@@ -765,30 +767,24 @@ def _decode_price_insights(data: list) -> Optional[PriceInsights]:
     if not isinstance(block, list):
         return None
 
-    def _number(value: Any) -> Optional[int]:
-        # bool is an int subclass; a flag is not a price.
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
-            return int(value)
-        return None
-
     def _pair_price(index: int) -> Optional[int]:
-        return _number(_safe_get(block, [index, 1]))
+        return _price_number(_safe_get(block, [index, 1]))
 
     history: List[PriceInsightPoint] = []
     raw_history = _safe_get(block, [10, 0])
     if isinstance(raw_history, list):
         for point in raw_history:
-            ts = _number(_safe_get(point, [0]))
-            price = _number(_safe_get(point, [1]))
+            ts = _price_number(_safe_get(point, [0]))
+            price = _price_number(_safe_get(point, [1]))
             if ts is not None and price is not None:
                 history.append(PriceInsightPoint(timestamp_ms=ts, price=price))
 
     city = _safe_get(block, [12])
     insights = PriceInsights(
-        price_level=_number(_safe_get(block, [0])),
+        price_level=_price_number(_safe_get(block, [0])),
         typical_price=_pair_price(1),
         low_price=_pair_price(2),
-        price_difference=_pair_price(3),
+        price_difference=_price_number(_safe_get(block, [3, 1]), signed=True),
         lowest_seen=_pair_price(4),
         highest_seen=_pair_price(5),
         destination_city=city if isinstance(city, str) else None,

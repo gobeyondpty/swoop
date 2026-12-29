@@ -1020,3 +1020,18 @@ class TestPostWithRetry:
             client, "https://x/y", b"body", {}, transport=TransportConfig(retries=0)
         )
         assert counter["n"] == 1
+
+
+@pytest.mark.parametrize("invalid", [True, False, -5, -0.25, float("nan"), float("inf"), -float("inf")])
+def test_bad_booking_price_does_not_hide_valid_fares(invalid):
+    options = [make_booking_option(price=invalid), make_booking_option(price=199.75)]
+    text = encode_rpc_outer([None, [options]])
+    assert [option.price for option in rpc._parse_booking_rpc_response(text)] == [200]
+
+
+def test_rpc_parsers_only_accept_an_exact_security_prefix():
+    text = encode_rpc_outer([None, [[make_booking_option()]]])
+    assert rpc.parse_booking_payload(text)
+    assert rpc.parse_booking_payload("]" + text) == []
+    with pytest.raises(swoop.SwoopParseError):
+        rpc._parse_rpc_response("]" + text)

@@ -425,3 +425,17 @@ class TestActualSegmentCabin:
         decoded = _decode_segment(make_flight_segment(cabin_class=value))
         assert decoded is not None
         assert decoded.cabin_class is None
+
+
+@pytest.mark.parametrize("invalid", [True, False, -5, -0.25, float("nan"), float("inf"), -float("inf")])
+def test_invalid_fares_do_not_hide_valid_ranges_or_signed_differences(invalid):
+    itinerary = _decode_itinerary([[], [[None, invalid]]])
+    assert itinerary is not None and itinerary.direct_price is None
+    data = [None] * 8
+    data[7] = [[[None, invalid], [None, 420]]]
+    data[5] = [1, [None, invalid], [None, 250], [None, -40]] + [None] * 6 + [[[[1, invalid], [2, 210]]]]
+    decoded = decode_result(data)
+    assert decoded.price_range.low is None and decoded.price_range.high == 420
+    assert decoded.price_insights.typical_price is None
+    assert decoded.price_insights.price_difference == -40
+    assert [point.price for point in decoded.price_insights.history] == [210]

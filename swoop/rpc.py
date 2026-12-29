@@ -1088,7 +1088,7 @@ def _parse_rpc_response(text: str) -> Optional[RawSearchResult]:
         SwoopParseError: If the response is malformed JSON.
     """
     # Strip security prefix
-    stripped = text.lstrip(")]}'")
+    stripped = text.removeprefix(")]}'")
     if not stripped.strip():
         return None
 

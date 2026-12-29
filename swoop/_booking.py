@@ -14,7 +14,7 @@ from datetime import datetime
 from typing import Any
 
 from .builders import CABIN_CLASS_MAP, ItinerarySummary
-from .decoder import AmenityFlags, BookingOption, BookingSegmentDetails, _safe_get, raise_if_error_envelope
+from .decoder import AmenityFlags, BookingOption, BookingSegmentDetails, _price_number, _safe_get, raise_if_error_envelope
 
 logger = logging.getLogger(__name__)
 
@@ -523,7 +523,7 @@ def _infer_rebookability_signal(fare_family: str, *, is_basic: bool) -> str:
 
 def parse_booking_payload(text: str) -> list[list[Any]]:
     """Extract raw booking-option lists from a GetBookingResults response text."""
-    stripped = text.lstrip(")]}'")
+    stripped = text.removeprefix(")]}'")
     if not stripped.strip():
         return []
 
@@ -588,8 +588,8 @@ def _parse_booking_rpc_response(
             dropped_missing_price += 1
             continue
 
-        price = _safe_get(price_block, [0, 1])
-        if not isinstance(price, (int, float)):
+        price = _price_number(_safe_get(price_block, [0, 1]), nearest=True)
+        if price is None:
             dropped_invalid_price += 1
             continue
 
@@ -632,7 +632,7 @@ def _parse_booking_rpc_response(
         seller_name, seller_code, booking_url, logo_url, is_airline_direct = _extract_seller(option)
 
         parsed_option = BookingOption(
-            price=int(round(price)),
+            price=price,
             brand_label=brand_label,
             brand_code=brand_code,
             is_basic=is_basic,
